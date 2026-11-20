@@ -5,6 +5,7 @@ from uuid import uuid4
 from eduvia_ai.modules.agent.domain.models import (
     AgentTurnInput,
     AgentTurnResult,
+    Citation,
     ToolExecutionSummary,
     ToolSpec,
     TurnBudget,
@@ -16,7 +17,7 @@ from eduvia_ai.modules.agent.domain.ports import (
     SystemPromptBuilderPort,
     ToolRegistryPort,
 )
-from eduvia_ai.shared.domain.errors import AuthorizationError
+from eduvia_ai.shared.domain.errors import AuthorizationError, ExternalServiceError
 from eduvia_ai.shared.domain.models import ChatMessage, LLMRequest, TokenUsage
 from eduvia_ai.shared.domain.ports import LLMProviderPort
 from eduvia_ai.shared.infrastructure.logging import get_logger
@@ -96,6 +97,7 @@ class RunAgentTurnUseCase:
         total_tool_calls = 0
         seen_signatures: set[str] = set()
         tool_summaries: list[ToolExecutionSummary] = []
+        citations: list[Citation] = []
         last_provider: str | None = None
         last_model: str | None = None
         last_finish_reason = "stop"
@@ -173,11 +175,21 @@ class RunAgentTurnUseCase:
                             arguments=call.arguments,
                             idempotency_key=f"{turn_input.correlation_id or uuid4()}:{call.id}",
                         )
+                        execution_id = str(tool_result.get("executionId") or call.id)
                         tool_summaries.append(
                             ToolExecutionSummary(
                                 tool_name=call.name,
                                 status="succeeded",
-                                execution_id=str(tool_result.get("executionId") or call.id),
+                                execution_id=execution_id,
+                            )
+                        )
+                        snippet = json.dumps(tool_result, default=str)[:240]
+                        citations.append(
+                            Citation(
+                                document_id=execution_id,
+                                title=f"tool:{call.name}",
+                                source_uri=f"eduvia-tool://{call.name}",
+                                excerpt=snippet,
                             )
                         )
                     except AuthorizationError as exc:
@@ -185,13 +197,31 @@ class RunAgentTurnUseCase:
                         tool_summaries.append(
                             ToolExecutionSummary(tool_name=call.name, status="denied")
                         )
+                    except ExternalServiceError as exc:
+                        tool_result = {
+                            "status": "error",
+                            "code": exc.code,
+                            "error": str(exc),
+                        }
+                        tool_summaries.append(
+                            ToolExecutionSummary(tool_name=call.name, status="error")
+                        )
+
+                serialized_payload = json.dumps(tool_result, default=str)
+                if len(serialized_payload) > 6000:
+                    serialized_payload = json.dumps(
+                        {
+                            "truncated": True,
+                            "preview": serialized_payload[:5800],
+                        }
+                    )
 
                 messages.append(
                     ChatMessage(
                         role="tool",
                         name=call.name,
                         tool_call_id=call.id,
-                        content=json.dumps(tool_result, default=str),
+                        content=serialized_payload,
                     )
                 )
 
@@ -234,6 +264,7 @@ class RunAgentTurnUseCase:
         return AgentTurnResult(
             conversation_id=turn_input.conversation_id,
             assistant_message=assistant_content,
+            citations=citations,
             tool_executions_summary=tool_summaries,
             provider=last_provider,
             model=last_model,

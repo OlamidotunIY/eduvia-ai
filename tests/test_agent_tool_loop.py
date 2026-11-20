@@ -215,7 +215,59 @@ async def test_run_agent_turn_executes_bounded_read_tool_loop_and_enforces_budge
     assert len(result.tool_executions_summary) == 1
     assert result.tool_executions_summary[0].tool_name == "list_classrooms"
     assert result.tool_executions_summary[0].status == "succeeded"
+    assert len(result.citations) == 1
+    assert result.citations[0].document_id == "exec-1"
+    assert result.citations[0].title == "tool:list_classrooms"
     assert backend.executed == [("list_classrooms", {"limit": 5})]
+
+
+async def test_run_agent_turn_truncates_huge_tool_results_and_handles_tool_errors() -> None:
+    from eduvia_ai.shared.domain.errors import ExternalServiceError
+
+    class _LargeAndFailingRegistry(ToolRegistryPort):
+        async def list_read_tools(self, turn_input: AgentTurnInput) -> list[ToolSpec]:
+            return [
+                ToolSpec(name="big_tool", description="Big", mode="read"),
+                ToolSpec(name="flaky_tool", description="Flaky", mode="read"),
+            ]
+
+        async def execute_read_tool(self, *, turn_input, tool_name, arguments, idempotency_key):
+            if tool_name == "flaky_tool":
+                raise ExternalServiceError("Backend unavailable", status_code=502, code="DOWN")
+            return {"executionId": "exec-big", "blob": "x" * 9000}
+
+    llm = _ScriptedLLM(
+        responses=[
+            LLMResponse(
+                provider="mock",
+                model="gpt-test",
+                content="",
+                tool_calls=[
+                    ToolCall(id="c1", name="big_tool", arguments={}),
+                    ToolCall(id="c2", name="flaky_tool", arguments={}),
+                ],
+            ),
+            LLMResponse(
+                provider="mock",
+                model="gpt-test",
+                content="Handled partial results.",
+            ),
+        ]
+    )
+    use_case = RunAgentTurnUseCase(
+        llm_provider=llm,
+        prompt_builder=EduviaTeacherPromptBuilder(),
+        scope_policy=ScopePolicy(),
+        tool_registry=_LargeAndFailingRegistry(),
+    )
+
+    result = await use_case.execute(_make_turn_input("Check student submissions"))
+    assert result.assistant_message == "Handled partial results."
+    assert [s.status for s in result.tool_executions_summary] == ["succeeded", "error"]
+    tool_msgs = [m for m in llm.requests[1].messages if m.role == "tool"]
+    assert len(tool_msgs[0].content) < 6200
+    assert '"truncated": true' in tool_msgs[0].content
+    assert '"status": "error"' in tool_msgs[1].content
 
 
 async def test_run_agent_turn_stops_when_tool_call_budget_exceeded() -> None:
