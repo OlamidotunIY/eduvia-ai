@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
+from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import StreamingResponse
 
 from eduvia_ai.modules.agent.domain.models import AgentTurnInput
 from eduvia_ai.modules.agent.presentation.schemas import (
@@ -34,12 +37,14 @@ async def run_agent_turn(
     teacher_ctx: TeacherContextClaims = Depends(require_teacher_context),
 ) -> AgentTurnResponse:
     container: AppContainer = request.app.state.container
+    raw_teacher_token = request.headers.get("X-Eduvia-Teacher-Context")
     result = await container.run_agent_turn.execute(
         AgentTurnInput(
             conversation_id=payload.conversation_id,
             message=payload.message,
             input_mode=payload.input_mode,
             teacher_context=teacher_ctx,
+            raw_teacher_context_token=raw_teacher_token,
             correlation_id=payload.correlation_id or get_correlation_id(),
             model_override=payload.model_override,
             metadata=payload.metadata,
@@ -69,5 +74,40 @@ async def run_agent_turn(
         model=result.model,
         finish_reason=result.finish_reason,
         out_of_scope=result.out_of_scope,
+        summary_update=result.summary_update,
         correlation_id=result.correlation_id,
+    )
+
+
+@router.post("/turn/stream")
+async def stream_agent_turn(
+    request: Request,
+    payload: AgentTurnRequest,
+    _service_claims: ServiceTokenClaims = Depends(verify_service_auth),
+    teacher_ctx: TeacherContextClaims = Depends(require_teacher_context),
+) -> StreamingResponse:
+    container: AppContainer = request.app.state.container
+    raw_teacher_token = request.headers.get("X-Eduvia-Teacher-Context")
+    turn_input = AgentTurnInput(
+        conversation_id=payload.conversation_id,
+        message=payload.message,
+        input_mode=payload.input_mode,
+        teacher_context=teacher_ctx,
+        raw_teacher_context_token=raw_teacher_token,
+        correlation_id=payload.correlation_id or get_correlation_id(),
+        model_override=payload.model_override,
+        metadata=payload.metadata,
+    )
+
+    async def event_stream() -> AsyncIterator[str]:
+        async for evt in container.stream_agent_turn.execute(turn_input):
+            yield f"event: {evt.event}\ndata: {json.dumps(evt.data)}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
     )

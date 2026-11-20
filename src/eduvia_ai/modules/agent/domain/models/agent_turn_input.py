@@ -10,6 +10,7 @@ class AgentTurnInput(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     input_mode: Literal["text", "voice"] = "text"
     teacher_context: TeacherContextClaims
+    raw_teacher_context_token: str | None = None
     correlation_id: str | None = None
     model_override: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)

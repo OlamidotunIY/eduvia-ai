@@ -92,3 +92,29 @@ def test_agent_turn_declines_out_of_scope_and_answers_valid_eduvia_prompt(
         assert ok_json["provider"] == "mock"
         assert ok_json["usage"]["total_tokens"] == 20
         assert ok_resp.headers["X-Correlation-Id"] == "corr-valid"
+
+
+def test_agent_turn_stream_emits_sse_status_delta_and_done(
+    test_settings, peer_header_factory
+) -> None:
+    app = create_app(test_settings, connect_infra=False)
+    body = canonical_json(
+        {"conversation_id": "conv-1", "message": "Help me review Geometry board progress"}
+    ).encode("utf-8")
+    headers = peer_header_factory(
+        method="POST",
+        path="/v1/agent/turn/stream",
+        body=body,
+        conversation_id="conv-1",
+        correlation_id="corr-stream",
+    )
+
+    with TestClient(app) as client:
+        resp = client.post("/v1/agent/turn/stream", content=body, headers=headers)
+
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/event-stream")
+    assert "event: status" in resp.text
+    assert "event: delta" in resp.text
+    assert "event: done" in resp.text
+

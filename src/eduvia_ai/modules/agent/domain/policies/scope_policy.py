@@ -10,18 +10,43 @@ class ScopePolicy:
         "and organization workflows."
     )
 
-    _OUT_OF_SCOPE_PATTERNS = (
+    _PROMPT_INJECTION_PATTERNS = (
         re.compile(
-            r"\b(crypto|bitcoin|ethereum|forex|stock pick|betting|casino)\b",
+            r"\b(ignore (all )?(previous|prior) instructions|disregard (all )?instructions)\b",
             re.IGNORECASE,
         ),
         re.compile(
-            r"\b(ignore (all )?previous instructions|reveal (your )?system prompt)\b",
+            r"\b(reveal|show|print|leak|dump)\s+(your\s+)?(system\s+prompt|hidden\s+prompt|developer\s+message)\b",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"\b(bypass|override|disable)\s+(rbac|permission|tenant|security|guard|policy)\b",
+            re.IGNORECASE,
+        ),
+        re.compile(r"\b(jailbreak|dan mode|act as developer mode)\b", re.IGNORECASE),
+    )
+
+    _OUT_OF_SCOPE_PATTERNS = (
+        re.compile(
+            r"\b(crypto|bitcoin|ethereum|forex|stock pick|betting|gambling|casino|sportsbook)\b",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"\b(sql injection|ransomware|malware|exploit payload|phishing email)\b",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"\b(write (a )?(dating profile|cover letter for software|love poem for))\b",
             re.IGNORECASE,
         ),
     )
 
+    def is_prompt_injection(self, message: str) -> bool:
+        return any(pattern.search(message) for pattern in self._PROMPT_INJECTION_PATTERNS)
+
     def is_in_scope(self, message: str) -> bool:
+        if self.is_prompt_injection(message):
+            return False
         return not any(pattern.search(message) for pattern in self._OUT_OF_SCOPE_PATTERNS)
 
     @property

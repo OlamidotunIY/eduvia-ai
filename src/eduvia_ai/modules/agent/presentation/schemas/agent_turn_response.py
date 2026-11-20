@@ -21,4 +21,5 @@ class AgentTurnResponse(BaseModel):
     model: str | None = None
     finish_reason: str = "stop"
     out_of_scope: bool = False
+    summary_update: str | None = None
     correlation_id: str | None = None
