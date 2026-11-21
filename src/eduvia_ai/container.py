@@ -34,6 +34,15 @@ from eduvia_ai.modules.knowledge.infrastructure.embeddings import (
 from eduvia_ai.modules.knowledge.infrastructure.seed import (
     get_verified_eduvia_baseline_docs,
 )
+from eduvia_ai.modules.voice.application.use_cases import (
+    RunVoiceTurnUseCase,
+    StreamVoiceSessionUseCase,
+)
+from eduvia_ai.modules.voice.domain.ports import SpeechToTextPort, TextToSpeechPort
+from eduvia_ai.modules.voice.infrastructure.providers import (
+    build_stt_provider,
+    build_tts_provider,
+)
 from eduvia_ai.shared.infrastructure.clients import NestJsInternalClient
 from eduvia_ai.shared.infrastructure.config import Settings
 from eduvia_ai.shared.infrastructure.llm import TieredLLMRouter, build_llm_router
@@ -58,8 +67,12 @@ class AppContainer:
     ingest_knowledge_document: IngestKnowledgeDocumentUseCase
     delete_knowledge_document: DeleteKnowledgeDocumentUseCase
     retrieve_knowledge_context: RetrieveKnowledgeContextUseCase
+    stt_provider: SpeechToTextPort
+    tts_provider: TextToSpeechPort
     run_agent_turn: RunAgentTurnUseCase
     stream_agent_turn: StreamAgentTurnUseCase
+    run_voice_turn: RunVoiceTurnUseCase
+    stream_voice_session: StreamVoiceSessionUseCase
     redis_client: Redis | None = None
     elasticsearch_client: AsyncElasticsearch | None = None
 
@@ -109,6 +122,18 @@ class AppContainer:
             ),
         )
         stream_agent_turn = StreamAgentTurnUseCase(run_agent_turn=run_agent_turn)
+        stt_provider = build_stt_provider(settings)
+        tts_provider = build_tts_provider(settings)
+        run_voice_turn = RunVoiceTurnUseCase(
+            stt_provider=stt_provider,
+            tts_provider=tts_provider,
+            run_agent_turn=run_agent_turn,
+        )
+        stream_voice_session = StreamVoiceSessionUseCase(
+            stt_provider=stt_provider,
+            tts_provider=tts_provider,
+            stream_agent_turn=stream_agent_turn,
+        )
         return cls(
             settings=settings,
             service_auth=service_auth,
@@ -120,8 +145,12 @@ class AppContainer:
             ingest_knowledge_document=ingest_knowledge,
             delete_knowledge_document=delete_knowledge,
             retrieve_knowledge_context=retrieve_knowledge,
+            stt_provider=stt_provider,
+            tts_provider=tts_provider,
             run_agent_turn=run_agent_turn,
             stream_agent_turn=stream_agent_turn,
+            run_voice_turn=run_voice_turn,
+            stream_voice_session=stream_voice_session,
         )
 
     async def attach_elasticsearch(self, es_client: AsyncElasticsearch) -> None:
