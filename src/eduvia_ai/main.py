@@ -1,5 +1,5 @@
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from elasticsearch import AsyncElasticsearch
 from fastapi import APIRouter, FastAPI
@@ -7,6 +7,7 @@ from redis.asyncio import Redis
 
 from eduvia_ai.container import AppContainer
 from eduvia_ai.modules.agent.presentation import agent_router
+from eduvia_ai.modules.knowledge.presentation import knowledge_router
 from eduvia_ai.shared.infrastructure.config import Settings, get_settings
 from eduvia_ai.shared.infrastructure.logging import configure_logging, get_logger
 from eduvia_ai.shared.infrastructure.security import RedisReplayStore
@@ -44,13 +45,17 @@ def create_app(settings: Settings | None = None, *, connect_infra: bool = True) 
                     if cfg.elasticsearch_api_key
                     else None
                 )
-                container.elasticsearch_client = (
+                es_client = (
                     AsyncElasticsearch(hosts=[cfg.elasticsearch_url], api_key=es_key)
                     if es_key
                     else AsyncElasticsearch(hosts=[cfg.elasticsearch_url])
                 )
+                await container.attach_elasticsearch(es_client)
+                await container.seed_baseline_knowledge()
             except Exception as exc:
                 logger.warning("elasticsearch_startup_unavailable", error=str(exc))
+                with suppress(Exception):
+                    await container.seed_baseline_knowledge()
 
         try:
             yield
@@ -74,6 +79,7 @@ def create_app(settings: Settings | None = None, *, connect_infra: bool = True) 
     v1_router = APIRouter(prefix="/v1")
     v1_router.include_router(health_router)
     v1_router.include_router(agent_router)
+    v1_router.include_router(knowledge_router)
     application.include_router(v1_router)
     return application
 

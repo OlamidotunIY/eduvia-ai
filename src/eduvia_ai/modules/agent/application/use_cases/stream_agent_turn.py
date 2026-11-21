@@ -56,7 +56,7 @@ class StreamAgentTurnUseCase:
         total_tool_calls = 0
         seen_signatures: set[str] = set()
         tool_summaries: list[ToolExecutionSummary] = []
-        citations: list[Citation] = []
+        citations: list[Citation] = list(prepared.rag_citations)
         proposals_created: list[ProposalSummary] = []
         active_tier: ModelTierLevel = prepared.evaluation.tier
         last_provider: str | None = None

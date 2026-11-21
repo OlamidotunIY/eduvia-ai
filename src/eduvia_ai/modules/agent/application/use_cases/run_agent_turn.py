@@ -26,6 +26,10 @@ from eduvia_ai.modules.agent.domain.ports import (
     SystemPromptBuilderPort,
     ToolRegistryPort,
 )
+from eduvia_ai.modules.knowledge.application.use_cases import (
+    KnowledgeRetrievalOutput,
+    RetrieveKnowledgeContextUseCase,
+)
 from eduvia_ai.shared.domain.errors import AuthorizationError, ExternalServiceError
 from eduvia_ai.shared.domain.models import (
     ChatMessage,
@@ -49,6 +53,7 @@ class PreparedTurnState:
     evaluation: PromptEvaluation
     max_allowed_tier: ModelTierLevel
     tool_modes: dict[str, str] = field(default_factory=dict)
+    rag_citations: list[Citation] = field(default_factory=list)
 
 
 class RunAgentTurnUseCase:
@@ -65,6 +70,7 @@ class RunAgentTurnUseCase:
         context_builder: ContextBuilderPort | None = None,
         tool_registry: ToolRegistryPort | None = None,
         summarizer: ConversationSummarizerPort | None = None,
+        knowledge_retriever: RetrieveKnowledgeContextUseCase | None = None,
         default_budget: TurnBudget | None = None,
     ) -> None:
         self._llm = llm_provider
@@ -75,7 +81,14 @@ class RunAgentTurnUseCase:
         self._context_builder = context_builder
         self._tool_registry = tool_registry
         self._summarizer = summarizer
+        self._knowledge_retriever = knowledge_retriever
         self._budget = default_budget or TurnBudget()
+
+    def set_knowledge_retriever(
+        self,
+        retriever: RetrieveKnowledgeContextUseCase | None,
+    ) -> None:
+        self._knowledge_retriever = retriever
 
     @property
     def llm_provider(self) -> LLMProviderPort:
@@ -140,7 +153,28 @@ class RunAgentTurnUseCase:
                 {spec.name: spec.mode for spec in specs},
             )
 
-        context, (llm_tools, tool_modes) = await asyncio.gather(_build_ctx(), _list_tools())
+        async def _retrieve_rag() -> KnowledgeRetrievalOutput | None:
+            if self._knowledge_retriever is None:
+                return None
+            try:
+                return await self._knowledge_retriever.execute(
+                    query=turn_input.message,
+                    org_id=turn_input.teacher_context.org_id,
+                    top_k=4,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "knowledge_retrieval_failed",
+                    org_id=turn_input.teacher_context.org_id,
+                    error=str(exc),
+                )
+                return None
+
+        context, (llm_tools, tool_modes), rag_output = await asyncio.gather(
+            _build_ctx(),
+            _list_tools(),
+            _retrieve_rag(),
+        )
         classification = self._intent_classifier.classify(turn_input.message)
         evaluation = self._difficulty_evaluator.evaluate(
             message=turn_input.message,
@@ -150,10 +184,28 @@ class RunAgentTurnUseCase:
             max_allowed_tier=turn_input.max_allowed_tier,
         )
 
-        messages: list[ChatMessage] = [
-            *self._prompt_builder.build_messages(turn_input, context=context),
-            ChatMessage(role="user", content=turn_input.message),
-        ]
+        messages: list[ChatMessage] = list(
+            self._prompt_builder.build_messages(turn_input, context=context)
+        )
+        rag_citations: list[Citation] = []
+        if rag_output is not None and rag_output.passages:
+            messages.append(
+                ChatMessage(
+                    role="system",
+                    content=rag_output.formatted_context,
+                )
+            )
+            rag_citations = [
+                Citation(
+                    document_id=passage.document_id,
+                    title=passage.title,
+                    source_uri=passage.source_uri,
+                    excerpt=passage.content[:240],
+                )
+                for passage in rag_output.passages
+            ]
+
+        messages.append(ChatMessage(role="user", content=turn_input.message))
         return PreparedTurnState(
             context=context,
             llm_tools=llm_tools,
@@ -161,6 +213,7 @@ class RunAgentTurnUseCase:
             evaluation=evaluation,
             max_allowed_tier=turn_input.max_allowed_tier,
             tool_modes=tool_modes,
+            rag_citations=rag_citations,
         )
 
     def build_llm_request(
@@ -444,7 +497,7 @@ class RunAgentTurnUseCase:
         total_tool_calls = 0
         seen_signatures: set[str] = set()
         tool_summaries: list[ToolExecutionSummary] = []
-        citations: list[Citation] = []
+        citations: list[Citation] = list(prepared.rag_citations)
         proposals_created: list[ProposalSummary] = []
         active_tier: ModelTierLevel = prepared.evaluation.tier
         last_provider: str | None = None

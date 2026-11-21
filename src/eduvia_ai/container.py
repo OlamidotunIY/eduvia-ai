@@ -18,6 +18,22 @@ from eduvia_ai.modules.agent.infrastructure.context import BackendContextBuilder
 from eduvia_ai.modules.agent.infrastructure.memory import RollingConversationSummarizer
 from eduvia_ai.modules.agent.infrastructure.prompts import EduviaTeacherPromptBuilder
 from eduvia_ai.modules.agent.infrastructure.tools import BackendToolRegistry
+from eduvia_ai.modules.knowledge.application.use_cases import (
+    DeleteKnowledgeDocumentUseCase,
+    IngestKnowledgeDocumentUseCase,
+    RetrieveKnowledgeContextUseCase,
+)
+from eduvia_ai.modules.knowledge.domain.ports import EmbeddingPort, KnowledgeStorePort
+from eduvia_ai.modules.knowledge.infrastructure.elasticsearch import (
+    ElasticsearchKnowledgeStore,
+    InMemoryKnowledgeStore,
+)
+from eduvia_ai.modules.knowledge.infrastructure.embeddings import (
+    DeterministicHashEmbeddingAdapter,
+)
+from eduvia_ai.modules.knowledge.infrastructure.seed import (
+    get_verified_eduvia_baseline_docs,
+)
 from eduvia_ai.shared.infrastructure.clients import NestJsInternalClient
 from eduvia_ai.shared.infrastructure.config import Settings
 from eduvia_ai.shared.infrastructure.llm import TieredLLMRouter, build_llm_router
@@ -37,13 +53,23 @@ class AppContainer:
     teacher_context_verifier: TeacherContextVerifier
     llm_router: TieredLLMRouter
     nestjs_client: NestJsInternalClient
+    embedder: EmbeddingPort
+    knowledge_store: KnowledgeStorePort
+    ingest_knowledge_document: IngestKnowledgeDocumentUseCase
+    delete_knowledge_document: DeleteKnowledgeDocumentUseCase
+    retrieve_knowledge_context: RetrieveKnowledgeContextUseCase
     run_agent_turn: RunAgentTurnUseCase
     stream_agent_turn: StreamAgentTurnUseCase
     redis_client: Redis | None = None
     elasticsearch_client: AsyncElasticsearch | None = None
 
     @classmethod
-    def build(cls, settings: Settings) -> "AppContainer":
+    def build(
+        cls,
+        settings: Settings,
+        *,
+        knowledge_store: KnowledgeStorePort | None = None,
+    ) -> "AppContainer":
         service_auth = ServiceAuthManager(settings, replay_store=InMemoryReplayStore())
         teacher_context_verifier = TeacherContextVerifier(settings)
         llm_router = build_llm_router(settings)
@@ -59,6 +85,12 @@ class AppContainer:
         )
         summarizer = RollingConversationSummarizer()
 
+        embedder: EmbeddingPort = DeterministicHashEmbeddingAdapter()
+        store: KnowledgeStorePort = knowledge_store or InMemoryKnowledgeStore()
+        ingest_knowledge = IngestKnowledgeDocumentUseCase(store=store, embedder=embedder)
+        delete_knowledge = DeleteKnowledgeDocumentUseCase(store=store)
+        retrieve_knowledge = RetrieveKnowledgeContextUseCase(store=store, embedder=embedder)
+
         run_agent_turn = RunAgentTurnUseCase(
             llm_provider=llm_router,
             prompt_builder=EduviaTeacherPromptBuilder(),
@@ -68,6 +100,7 @@ class AppContainer:
             context_builder=context_builder,
             tool_registry=tool_registry,
             summarizer=summarizer,
+            knowledge_retriever=retrieve_knowledge,
             default_budget=TurnBudget(
                 max_steps=settings.agent_max_steps,
                 max_tool_calls=settings.agent_max_tool_calls,
@@ -82,6 +115,31 @@ class AppContainer:
             teacher_context_verifier=teacher_context_verifier,
             llm_router=llm_router,
             nestjs_client=nestjs_client,
+            embedder=embedder,
+            knowledge_store=store,
+            ingest_knowledge_document=ingest_knowledge,
+            delete_knowledge_document=delete_knowledge,
+            retrieve_knowledge_context=retrieve_knowledge,
             run_agent_turn=run_agent_turn,
             stream_agent_turn=stream_agent_turn,
         )
+
+    async def attach_elasticsearch(self, es_client: AsyncElasticsearch) -> None:
+        self.elasticsearch_client = es_client
+        es_store = ElasticsearchKnowledgeStore(client=es_client)
+        await es_store.ensure_index(vector_dimensions=self.embedder.dimensions)
+        self.knowledge_store = es_store
+        self.ingest_knowledge_document = IngestKnowledgeDocumentUseCase(
+            store=es_store,
+            embedder=self.embedder,
+        )
+        self.delete_knowledge_document = DeleteKnowledgeDocumentUseCase(store=es_store)
+        self.retrieve_knowledge_context = RetrieveKnowledgeContextUseCase(
+            store=es_store,
+            embedder=self.embedder,
+        )
+        self.run_agent_turn.set_knowledge_retriever(self.retrieve_knowledge_context)
+
+    async def seed_baseline_knowledge(self) -> None:
+        for doc in get_verified_eduvia_baseline_docs():
+            await self.ingest_knowledge_document.execute(doc)
