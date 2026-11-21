@@ -9,11 +9,14 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "cryptography>=50.0.2",
-    "elasticsearch>=8.15,<10",
     "fastapi>=0.165.0",
-    "google-genai>=3.6.1",
     "httpx[http2]>=0.28.1",
-    "openai>=3.55.1",
+    "langchain>=1.5.2",
+    "langchain-community>=0.4.2",
+    "langchain-elasticsearch>=1.0.0",
+    "langchain-google-genai>=4.5.2",
+    "langchain-groq>=1.2.1",
+    "langchain-openai>=1.8.5",
     "pydantic>=2.9",
     "pydantic-settings>=2.16.3",
     "pyjwt[crypto]>=2.15.1",

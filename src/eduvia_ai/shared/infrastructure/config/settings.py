@@ -40,19 +40,24 @@ class Settings(BaseSettings):
     elasticsearch_url: str = "http://localhost:9200"
     elasticsearch_api_key: SecretStr | None = None
 
-    default_llm_provider: Literal["openai", "gemini"] = "openai"
-    fallback_llm_provider: Literal["openai", "gemini"] | None = "gemini"
+    default_llm_provider: Literal["gemini", "groq", "openai"] = "gemini"
+    fallback_llm_provider: Literal["gemini", "groq", "openai"] | None = "groq"
     allow_mock_llm: bool = False
-
-    openai_api_key: SecretStr | None = None
-    openai_default_model: str = "gpt-4.1-mini"
-    openai_timeout_seconds: float = Field(default=30.0, gt=0.5, le=120.0)
-    openai_max_retries: int = Field(default=2, ge=0, le=5)
 
     gemini_api_key: SecretStr | None = None
     gemini_default_model: str = "gemini-2.5-flash"
     gemini_timeout_seconds: float = Field(default=30.0, gt=0.5, le=120.0)
     gemini_max_retries: int = Field(default=2, ge=0, le=5)
+
+    groq_api_key: SecretStr | None = None
+    groq_default_model: str = "llama-3.3-70b-versatile"
+    groq_timeout_seconds: float = Field(default=30.0, gt=0.5, le=120.0)
+    groq_max_retries: int = Field(default=2, ge=0, le=5)
+
+    openai_api_key: SecretStr | None = None
+    openai_default_model: str = "gpt-4.1-mini"
+    openai_timeout_seconds: float = Field(default=30.0, gt=0.5, le=120.0)
+    openai_max_retries: int = Field(default=2, ge=0, le=5)
 
     agent_max_steps: int = Field(default=6, ge=1, le=20)
     agent_max_tool_calls: int = Field(default=10, ge=1, le=30)
@@ -82,11 +87,13 @@ class Settings(BaseSettings):
                     f"{name} must be a strong non-default secret (>= 32 chars) in {self.app_env}."
                 )
 
-        has_openai = bool(self.openai_api_key and self.openai_api_key.get_secret_value().strip())
         has_gemini = bool(self.gemini_api_key and self.gemini_api_key.get_secret_value().strip())
-        if not (has_openai or has_gemini):
+        has_groq = bool(self.groq_api_key and self.groq_api_key.get_secret_value().strip())
+        has_openai = bool(self.openai_api_key and self.openai_api_key.get_secret_value().strip())
+        if not (has_gemini or has_groq or has_openai):
             raise ValueError(
-                "At least one real LLM API key (OPENAI_API_KEY or GEMINI_API_KEY) "
+                "At least one real LLM API key "
+                "(GEMINI_API_KEY, GROQ_API_KEY, or OPENAI_API_KEY) "
                 f"must be configured in {self.app_env}."
             )
 

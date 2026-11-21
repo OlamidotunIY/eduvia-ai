@@ -41,7 +41,8 @@ class ResilientLLMRouter(LLMProviderPort):
         candidates = [p for p in (self._primary, self._fallback) if p is not None]
         if not candidates:
             raise ProviderUnavailableError(
-                "No LLM provider is configured. Set OPENAI_API_KEY or GEMINI_API_KEY."
+                "No LLM provider is configured. "
+                "Set GEMINI_API_KEY, GROQ_API_KEY, or OPENAI_API_KEY."
             )
         healthy = [p for p in candidates if not self._breaker_for(p.name).is_open()]
         return healthy if healthy else candidates

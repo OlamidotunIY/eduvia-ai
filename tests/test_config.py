@@ -38,16 +38,17 @@ def test_production_requires_real_llm_key() -> None:
             ai_teacher_context_secret=SecretStr("prod-teacher-ctx-secret-very-strong-123456"),
             openai_api_key=None,
             gemini_api_key=None,
+            groq_api_key=None,
         )
 
 
-def test_production_accepts_valid_config() -> None:
+def test_production_accepts_valid_groq_or_gemini_config() -> None:
     cfg = Settings(
         app_env="production",
         allow_mock_llm=False,
         ai_service_auth_secret=SecretStr("prod-service-auth-secret-very-strong-123456"),
         ai_service_hmac_secret=SecretStr("prod-service-hmac-secret-very-strong-123456"),
         ai_teacher_context_secret=SecretStr("prod-teacher-ctx-secret-very-strong-123456"),
-        gemini_api_key=SecretStr("gemini-live-key"),
+        groq_api_key=SecretStr("gsk-live-key"),
     )
     assert cfg.is_production_like is True
