@@ -72,6 +72,14 @@ async def run_voice_turn(
         )
     )
     turn = result.agent_turn
+    request.app.state.container.metrics.record_turn(
+        latency_ms=float(turn.latency_ms),
+        total_tokens=turn.usage.total_tokens,
+        estimated_cost_usd=turn.usage.estimated_cost_usd,
+        out_of_scope=turn.out_of_scope,
+        org_id=teacher_ctx.org_id,
+        correlation_id=turn.correlation_id,
+    )
     return VoiceTurnResponse(
         conversation_id=turn.conversation_id,
         transcript=result.transcript.text,

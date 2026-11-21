@@ -52,6 +52,14 @@ async def run_agent_turn(
             metadata=payload.metadata,
         )
     )
+    container.metrics.record_turn(
+        latency_ms=float(result.latency_ms),
+        total_tokens=result.usage.total_tokens,
+        estimated_cost_usd=result.usage.estimated_cost_usd,
+        out_of_scope=result.out_of_scope,
+        org_id=teacher_ctx.org_id,
+        correlation_id=result.correlation_id,
+    )
 
     return AgentTurnResponse(
         conversation_id=result.conversation_id,
@@ -105,6 +113,16 @@ async def stream_agent_turn(
 
     async def event_stream() -> AsyncIterator[str]:
         async for evt in container.stream_agent_turn.execute(turn_input):
+            if evt.event == "done" and isinstance(evt.data, dict):
+                usage = evt.data.get("usage") or {}
+                container.metrics.record_turn(
+                    latency_ms=float(usage.get("latency_ms", 0.0)),
+                    total_tokens=int(usage.get("total_tokens", 0)),
+                    estimated_cost_usd=float(usage.get("estimated_cost_usd", 0.0)),
+                    out_of_scope=bool(evt.data.get("out_of_scope", False)),
+                    org_id=teacher_ctx.org_id,
+                    correlation_id=turn_input.correlation_id,
+                )
             yield f"event: {evt.event}\ndata: {json.dumps(evt.data)}\n\n"
 
     return StreamingResponse(
