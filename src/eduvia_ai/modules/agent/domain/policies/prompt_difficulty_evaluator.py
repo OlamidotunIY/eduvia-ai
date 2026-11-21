@@ -34,13 +34,15 @@ class PromptDifficultyEvaluator:
         re.compile(r"\bmessages?|conversations?\b", re.IGNORECASE),
     )
     _WORKSPACE_LOOKUP_VERBS = re.compile(
-        r"\b(list|show|get|find|check|summarize|summary|status|who|analyze|diagnose|compare|submissions?|missing|analytics|progress|mastery|students?|classrooms?|lessons?|messages?)\b",
+        r"\b(list|show|get|find|check|summarize|summary|status|who|analyze|diagnose|"
+        r"compare|submissions?|missing|analytics|performance|trends?|progress|mastery|"
+        r"students?|classrooms?|lessons?|messages?)\b",
         re.IGNORECASE,
     )
     _WORKSPACE_WRITE_VERBS = re.compile(
         r"\b(create|update|pause|close|enroll|add student|remove|schedule|"
         r"reschedule|start|complete|cancel|assign|publish|attach|cover|save|"
-        r"post|send|notify|propose)\b",
+        r"draft|submit|post|send|notify|propose)\b",
         re.IGNORECASE,
     )
 
