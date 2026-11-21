@@ -11,7 +11,7 @@ logger = get_logger("agent.tool_registry")
 
 
 class BackendToolRegistry(ToolRegistryPort):
-    """Fetches permitted tools from NestJS and enforces strict Phase 3/4 Read-Only execution."""
+    """Fetches permitted tools from NestJS and enforces Dual-Gate read/write boundaries."""
 
     def __init__(
         self,
@@ -19,14 +19,19 @@ class BackendToolRegistry(ToolRegistryPort):
         backend_port: EduviaBackendPort | None = None,
         argument_sanitizer: ArgumentSanitizer | None = None,
         argument_validator: ToolArgumentValidator | None = None,
-        read_only: bool = True,
+        read_only: bool = False,
     ) -> None:
         self._backend = backend_port
         self._sanitizer = argument_sanitizer or ArgumentSanitizer()
         self._validator = argument_validator or ToolArgumentValidator()
         self._read_only = read_only
 
-    def parse_raw_tools(self, raw_tools: list[dict[str, Any]]) -> list[ToolSpec]:
+    def parse_raw_tools(
+        self,
+        raw_tools: list[dict[str, Any]],
+        *,
+        include_write: bool = True,
+    ) -> list[ToolSpec]:
         specs: list[ToolSpec] = []
         for raw in raw_tools:
             spec = ToolSpec(
@@ -39,15 +44,22 @@ class BackendToolRegistry(ToolRegistryPort):
                 required_permission=(
                     raw.get("requiredPermission") or raw.get("required_permission")
                 ),
+                category=raw.get("category"),
+                risk_level=raw.get("riskLevel") or raw.get("risk_level"),
+                always_require_approval=bool(
+                    raw.get("alwaysRequireApproval")
+                    or raw.get("always_require_approval")
+                    or False
+                ),
             )
-            if self._read_only and spec.mode != "read":
+            if not include_write and spec.mode != "read":
                 continue
             specs.append(spec)
         return specs
 
-    async def list_read_tools(self, turn_input: AgentTurnInput) -> list[ToolSpec]:
+    async def _fetch_raw_catalog(self, turn_input: AgentTurnInput) -> list[dict[str, Any]]:
         if turn_input.permitted_tools is not None:
-            return self.parse_raw_tools(turn_input.permitted_tools)
+            return list(turn_input.permitted_tools)
 
         if self._backend is None or not turn_input.raw_teacher_context_token:
             return []
@@ -67,7 +79,15 @@ class BackendToolRegistry(ToolRegistryPort):
             )
             return []
 
-        return self.parse_raw_tools(list(catalog.get("tools") or []))
+        return list(catalog.get("tools") or [])
+
+    async def list_read_tools(self, turn_input: AgentTurnInput) -> list[ToolSpec]:
+        raw_tools = await self._fetch_raw_catalog(turn_input)
+        return self.parse_raw_tools(raw_tools, include_write=False)
+
+    async def list_permitted_tools(self, turn_input: AgentTurnInput) -> list[ToolSpec]:
+        raw_tools = await self._fetch_raw_catalog(turn_input)
+        return self.parse_raw_tools(raw_tools, include_write=not self._read_only)
 
     async def execute_read_tool(
         self,
@@ -82,9 +102,9 @@ class BackendToolRegistry(ToolRegistryPort):
 
         allowed_tools = {spec.name: spec for spec in await self.list_read_tools(turn_input)}
         spec = allowed_tools.get(tool_name)
-        if spec is None or (self._read_only and spec.mode != "read"):
+        if spec is None or spec.mode != "read":
             raise AuthorizationError(
-                f"Tool '{tool_name}' is not permitted in Read-Only assistant mode."
+                f"Tool '{tool_name}' is not permitted for direct read execution."
             )
 
         sanitized_args = self._sanitizer.sanitize(arguments)
@@ -100,6 +120,53 @@ class BackendToolRegistry(ToolRegistryPort):
             teacher_context_token=turn_input.raw_teacher_context_token,
             tool_name=tool_name,
             arguments=sanitized_args,
+            idempotency_key=idempotency_key,
+            correlation_id=(
+                turn_input.correlation_id or turn_input.teacher_context.correlation_id or ""
+            ),
+        )
+
+    async def propose_write_action(
+        self,
+        *,
+        turn_input: AgentTurnInput,
+        tool_name: str,
+        arguments: dict[str, Any],
+        human_summary: str,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        if self._read_only:
+            raise AuthorizationError(
+                f"Write tool '{tool_name}' is disabled while registry is in Read-Only mode."
+            )
+        if self._backend is None or not turn_input.raw_teacher_context_token:
+            return {"status": "unavailable", "reason": "Backend connection is not configured."}
+
+        allowed_write = {
+            spec.name: spec
+            for spec in await self.list_permitted_tools(turn_input)
+            if spec.mode == "write"
+        }
+        spec = allowed_write.get(tool_name)
+        if spec is None:
+            raise AuthorizationError(
+                f"Write tool '{tool_name}' is not authorized for this teacher."
+            )
+
+        sanitized_args = self._sanitizer.sanitize(arguments)
+        validation_errors = self._validator.validate(spec, sanitized_args)
+        if validation_errors:
+            return {
+                "status": "invalid_arguments",
+                "tool": tool_name,
+                "errors": validation_errors,
+            }
+
+        return await self._backend.propose_action(
+            teacher_context_token=turn_input.raw_teacher_context_token,
+            tool_name=tool_name,
+            arguments=sanitized_args,
+            human_summary=human_summary,
             idempotency_key=idempotency_key,
             correlation_id=(
                 turn_input.correlation_id or turn_input.teacher_context.correlation_id or ""

@@ -6,4 +6,6 @@ class ProposalSummary(BaseModel):
     tool_name: str
     human_summary: str
     status: str = "pending_approval"
+    risk_level: str | None = None
+    auto_executed: bool = False
     expires_at: str | None = None

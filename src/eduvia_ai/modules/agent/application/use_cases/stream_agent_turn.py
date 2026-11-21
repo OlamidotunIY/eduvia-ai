@@ -9,6 +9,7 @@ from eduvia_ai.modules.agent.domain.models import (
     AgentStreamEvent,
     AgentTurnInput,
     Citation,
+    ProposalSummary,
     ToolExecutionSummary,
 )
 from eduvia_ai.shared.domain.models import ChatMessage, ModelTierLevel, TokenUsage, ToolCall
@@ -56,6 +57,7 @@ class StreamAgentTurnUseCase:
         seen_signatures: set[str] = set()
         tool_summaries: list[ToolExecutionSummary] = []
         citations: list[Citation] = []
+        proposals_created: list[ProposalSummary] = []
         active_tier: ModelTierLevel = prepared.evaluation.tier
         last_provider: str | None = None
         last_model: str | None = None
@@ -102,6 +104,7 @@ class StreamAgentTurnUseCase:
                     tool_calls=step_tool_calls,
                 )
             )
+            prev_proposal_count = len(proposals_created)
             total_tool_calls, budget_exhausted, step_summaries = (
                 await self._agent.execute_tool_batch(
                     turn_input=turn_input,
@@ -111,10 +114,14 @@ class StreamAgentTurnUseCase:
                     total_tool_calls=total_tool_calls,
                     tool_summaries=tool_summaries,
                     citations=citations,
+                    proposals_created=proposals_created,
+                    tool_modes=prepared.tool_modes,
                 )
             )
             for summary in step_summaries:
                 yield AgentStreamEvent(event="tool", data=summary.model_dump())
+            for proposal in proposals_created[prev_proposal_count:]:
+                yield AgentStreamEvent(event="proposal", data=proposal.model_dump())
 
             active_tier = self._agent.next_escalated_tier(
                 current_tier=active_tier,
@@ -153,7 +160,7 @@ class StreamAgentTurnUseCase:
                 "conversation_id": turn_input.conversation_id,
                 "assistant_message": assistant_content,
                 "citations": [c.model_dump() for c in citations],
-                "proposals_created": [],
+                "proposals_created": [p.model_dump() for p in proposals_created],
                 "tool_executions_summary": [t.model_dump() for t in tool_summaries],
                 "usage": {
                     **total_usage.model_dump(),

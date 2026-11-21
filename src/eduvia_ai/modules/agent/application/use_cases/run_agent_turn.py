@@ -1,7 +1,7 @@
 import asyncio
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
@@ -11,6 +11,7 @@ from eduvia_ai.modules.agent.domain.models import (
     AgentTurnResult,
     Citation,
     PromptEvaluation,
+    ProposalSummary,
     ToolExecutionSummary,
     TurnBudget,
 )
@@ -47,6 +48,7 @@ class PreparedTurnState:
     messages: list[ChatMessage]
     evaluation: PromptEvaluation
     max_allowed_tier: ModelTierLevel
+    tool_modes: dict[str, str] = field(default_factory=dict)
 
 
 class RunAgentTurnUseCase:
@@ -129,13 +131,16 @@ class RunAgentTurnUseCase:
                 return None
             return await self._context_builder.build_context(turn_input)
 
-        async def _list_tools() -> list[ToolDefinition]:
+        async def _list_tools() -> tuple[list[ToolDefinition], dict[str, str]]:
             if self._tool_registry is None:
-                return []
-            specs = await self._tool_registry.list_read_tools(turn_input)
-            return [spec.to_llm_definition() for spec in specs if spec.mode == "read"]
+                return [], {}
+            specs = await self._tool_registry.list_permitted_tools(turn_input)
+            return (
+                [spec.to_llm_definition() for spec in specs],
+                {spec.name: spec.mode for spec in specs},
+            )
 
-        context, llm_tools = await asyncio.gather(_build_ctx(), _list_tools())
+        context, (llm_tools, tool_modes) = await asyncio.gather(_build_ctx(), _list_tools())
         classification = self._intent_classifier.classify(turn_input.message)
         evaluation = self._difficulty_evaluator.evaluate(
             message=turn_input.message,
@@ -155,6 +160,7 @@ class RunAgentTurnUseCase:
             messages=messages,
             evaluation=evaluation,
             max_allowed_tier=turn_input.max_allowed_tier,
+            tool_modes=tool_modes,
         )
 
     def build_llm_request(
@@ -193,14 +199,24 @@ class RunAgentTurnUseCase:
         total_tool_calls: int,
         tool_summaries: list[ToolExecutionSummary],
         citations: list[Citation],
+        proposals_created: list[ProposalSummary] | None = None,
+        tool_modes: dict[str, str] | None = None,
     ) -> tuple[int, bool, list[ToolExecutionSummary]]:
-        """Execute a step's tool calls concurrently via asyncio.gather within budget."""
+        """Execute read calls or propose write actions concurrently within turn budget."""
         if self._tool_registry is None:
             return total_tool_calls, False, []
 
         step_summaries: list[ToolExecutionSummary] = []
         pending_specs: list[tuple[int, ToolCall, str]] = []
-        outputs: dict[int, tuple[dict[str, Any], ToolExecutionSummary, Citation | None]] = {}
+        outputs: dict[
+            int,
+            tuple[
+                dict[str, Any],
+                ToolExecutionSummary,
+                Citation | None,
+                ProposalSummary | None,
+            ],
+        ] = {}
         budget_exhausted = False
 
         for idx, call in enumerate(tool_calls):
@@ -217,6 +233,7 @@ class RunAgentTurnUseCase:
                     },
                     ToolExecutionSummary(tool_name=call.name, status="duplicate_skipped"),
                     None,
+                    None,
                 )
             else:
                 seen_signatures.add(signature)
@@ -225,14 +242,78 @@ class RunAgentTurnUseCase:
 
         async def _run_one(
             idx: int, call: ToolCall
-        ) -> tuple[int, dict[str, Any], ToolExecutionSummary, Citation | None]:
+        ) -> tuple[
+            int,
+            dict[str, Any],
+            ToolExecutionSummary,
+            Citation | None,
+            ProposalSummary | None,
+        ]:
             assert self._tool_registry is not None
+            mode = (tool_modes or {}).get(call.name, "read")
+            idem_key = f"{turn_input.correlation_id or uuid4()}:{call.id}"
             try:
+                if mode == "write":
+                    human_summary = _build_proposal_human_summary(call.name, call.arguments)
+                    proposal_result = await self._tool_registry.propose_write_action(
+                        turn_input=turn_input,
+                        tool_name=call.name,
+                        arguments=call.arguments,
+                        human_summary=human_summary,
+                        idempotency_key=idem_key,
+                    )
+                    result_status = str(proposal_result.get("status") or "")
+                    if result_status in ("invalid_arguments", "unavailable"):
+                        return (
+                            idx,
+                            proposal_result,
+                            ToolExecutionSummary(tool_name=call.name, status=result_status),
+                            None,
+                            None,
+                        )
+
+                    proposal_data = proposal_result.get("proposal") or {}
+                    proposal_id = str(
+                        proposal_data.get("id") or proposal_result.get("proposalId") or ""
+                    )
+                    proposal_status = str(proposal_data.get("status") or "pending_approval")
+                    auto_executed = bool(proposal_result.get("autoExecuted", False))
+                    summary_model = ProposalSummary(
+                        proposal_id=proposal_id,
+                        tool_name=str(proposal_data.get("toolName") or call.name),
+                        human_summary=str(
+                            proposal_data.get("humanSummary") or human_summary
+                        ),
+                        status=proposal_status,
+                        risk_level=(
+                            str(proposal_data.get("riskLevel"))
+                            if proposal_data.get("riskLevel") is not None
+                            else None
+                        ),
+                        auto_executed=auto_executed,
+                        expires_at=(
+                            str(proposal_data.get("expiresAt"))
+                            if proposal_data.get("expiresAt") is not None
+                            else None
+                        ),
+                    )
+                    return (
+                        idx,
+                        proposal_result,
+                        ToolExecutionSummary(
+                            tool_name=call.name,
+                            status="auto_executed" if auto_executed else "proposed",
+                            execution_id=proposal_id or None,
+                        ),
+                        None,
+                        summary_model,
+                    )
+
                 tool_result = await self._tool_registry.execute_read_tool(
                     turn_input=turn_input,
                     tool_name=call.name,
                     arguments=call.arguments,
-                    idempotency_key=f"{turn_input.correlation_id or uuid4()}:{call.id}",
+                    idempotency_key=idem_key,
                 )
                 result_status = str(tool_result.get("status") or "succeeded")
                 if result_status in ("invalid_arguments", "unavailable"):
@@ -240,6 +321,7 @@ class RunAgentTurnUseCase:
                         idx,
                         tool_result,
                         ToolExecutionSummary(tool_name=call.name, status=result_status),
+                        None,
                         None,
                     )
 
@@ -259,12 +341,14 @@ class RunAgentTurnUseCase:
                         source_uri=f"eduvia-tool://{call.name}",
                         excerpt=snippet,
                     ),
+                    None,
                 )
             except AuthorizationError as exc:
                 return (
                     idx,
                     {"status": "denied", "error": str(exc)},
                     ToolExecutionSummary(tool_name=call.name, status="denied"),
+                    None,
                     None,
                 )
             except ExternalServiceError as exc:
@@ -273,23 +357,26 @@ class RunAgentTurnUseCase:
                     {"status": "error", "code": exc.code, "error": str(exc)},
                     ToolExecutionSummary(tool_name=call.name, status="error"),
                     None,
+                    None,
                 )
 
         if pending_specs:
             concurrent_results = await asyncio.gather(
                 *[_run_one(idx, call) for idx, call, _sig in pending_specs]
             )
-            for idx, payload, summary, citation in concurrent_results:
-                outputs[idx] = (payload, summary, citation)
+            for idx, payload, summary, citation, proposal_item in concurrent_results:
+                outputs[idx] = (payload, summary, citation, proposal_item)
 
         for idx, call in enumerate(tool_calls):
             if idx not in outputs:
                 continue
-            payload, summary, citation = outputs[idx]
+            payload, summary, citation, proposal_item = outputs[idx]
             step_summaries.append(summary)
             tool_summaries.append(summary)
             if citation is not None:
                 citations.append(citation)
+            if proposal_item is not None and proposals_created is not None:
+                proposals_created.append(proposal_item)
 
             serialized_payload = json.dumps(payload, default=str)
             if len(serialized_payload) > 6000:
@@ -358,6 +445,7 @@ class RunAgentTurnUseCase:
         seen_signatures: set[str] = set()
         tool_summaries: list[ToolExecutionSummary] = []
         citations: list[Citation] = []
+        proposals_created: list[ProposalSummary] = []
         active_tier: ModelTierLevel = prepared.evaluation.tier
         last_provider: str | None = None
         last_model: str | None = None
@@ -400,6 +488,8 @@ class RunAgentTurnUseCase:
                 total_tool_calls=total_tool_calls,
                 tool_summaries=tool_summaries,
                 citations=citations,
+                proposals_created=proposals_created,
+                tool_modes=prepared.tool_modes,
             )
             active_tier = self.next_escalated_tier(
                 current_tier=active_tier,
@@ -446,6 +536,7 @@ class RunAgentTurnUseCase:
             conversation_id=turn_input.conversation_id,
             assistant_message=assistant_content,
             citations=citations,
+            proposals_created=proposals_created,
             tool_executions_summary=tool_summaries,
             provider=last_provider,
             model=last_model,
@@ -455,6 +546,18 @@ class RunAgentTurnUseCase:
             summary_update=summary_update,
             correlation_id=turn_input.correlation_id or ctx.correlation_id,
         )
+
+
+def _build_proposal_human_summary(tool_name: str, arguments: dict[str, Any]) -> str:
+    label = tool_name.replace("_", " ").capitalize()
+    preview_parts = [
+        f"{key}={value}"
+        for key, value in arguments.items()
+        if value is not None and len(str(value)) <= 80
+    ][:4]
+    if preview_parts:
+        return f"{label} ({', '.join(preview_parts)})"
+    return label
 
 
 def _accumulate_usage(current: TokenUsage, delta: TokenUsage | None) -> TokenUsage:

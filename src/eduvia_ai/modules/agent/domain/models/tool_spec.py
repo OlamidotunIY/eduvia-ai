@@ -11,6 +11,9 @@ class ToolSpec(BaseModel):
     parameters_schema: dict[str, Any] = Field(default_factory=dict)
     mode: Literal["read", "write"] = "read"
     required_permission: str | None = None
+    category: str | None = None
+    risk_level: str | None = None
+    always_require_approval: bool = False
 
     def to_llm_definition(self) -> ToolDefinition:
         return ToolDefinition(

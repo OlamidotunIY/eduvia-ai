@@ -2,7 +2,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-StreamEventType = Literal["status", "delta", "tool", "done", "error"]
+StreamEventType = Literal["status", "delta", "tool", "proposal", "done", "error"]
 
 
 class AgentStreamEvent(BaseModel):

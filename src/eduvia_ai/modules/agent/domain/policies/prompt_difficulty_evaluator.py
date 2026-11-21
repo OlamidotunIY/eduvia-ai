@@ -37,6 +37,11 @@ class PromptDifficultyEvaluator:
         r"\b(list|show|get|find|check|summarize|summary|status|who|analyze|diagnose|compare|submissions?|missing|analytics|progress|mastery|students?|classrooms?|lessons?|messages?)\b",
         re.IGNORECASE,
     )
+    _WORKSPACE_WRITE_VERBS = re.compile(
+        r"\b(create|update|pause|close|enroll|add student|remove|schedule|"
+        r"reschedule|start|complete|cancel|assign|cover|save|post|send|notify|propose)\b",
+        re.IGNORECASE,
+    )
 
     _GREETING_REPLY = (
         "Hello! I'm your Eduvia AI Teaching Assistant. Ask me about your classrooms, "
@@ -120,8 +125,10 @@ class PromptDifficultyEvaluator:
         if classification.category == "eduvia_help":
             attach_tools = False
         else:
-            attach_tools = classification.requires_read_tools or bool(
-                self._WORKSPACE_LOOKUP_VERBS.search(cleaned)
+            attach_tools = (
+                classification.requires_read_tools
+                or bool(self._WORKSPACE_LOOKUP_VERBS.search(cleaned))
+                or bool(self._WORKSPACE_WRITE_VERBS.search(cleaned))
             )
 
         if score >= 65:

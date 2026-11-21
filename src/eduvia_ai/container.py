@@ -55,7 +55,7 @@ class AppContainer:
         tool_registry = BackendToolRegistry(
             backend_port=nestjs_client,
             argument_sanitizer=ArgumentSanitizer(),
-            read_only=True,
+            read_only=False,
         )
         summarizer = RollingConversationSummarizer()
 
