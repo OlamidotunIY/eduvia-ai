@@ -196,7 +196,7 @@ def test_build_llm_router_prefers_gemini_and_groq_by_default() -> None:
     router = build_llm_router(cfg)
     assert cfg.default_llm_provider == "gemini"
     assert cfg.fallback_llm_provider == "groq"
-    assert router.configured_provider_names() == ["gemini", "groq"]
+    assert router.configured_provider_names() == ["gemini", "groq", "openai"]
 
 
 async def test_langchain_adapter_supports_response_schema_structured_output() -> None:

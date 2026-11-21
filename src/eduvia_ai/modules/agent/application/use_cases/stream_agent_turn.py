@@ -11,7 +11,7 @@ from eduvia_ai.modules.agent.domain.models import (
     Citation,
     ToolExecutionSummary,
 )
-from eduvia_ai.shared.domain.models import ChatMessage, TokenUsage, ToolCall
+from eduvia_ai.shared.domain.models import ChatMessage, ModelTierLevel, TokenUsage, ToolCall
 
 
 class StreamAgentTurnUseCase:
@@ -26,24 +26,24 @@ class StreamAgentTurnUseCase:
             data={"phase": "starting", "conversation_id": turn_input.conversation_id},
         )
 
-        refusal = self._agent.check_scope_or_refuse(turn_input)
-        if refusal is not None:
-            yield AgentStreamEvent(event="delta", data={"text": refusal.assistant_message})
+        early = self._agent.check_pre_flight(turn_input)
+        if early is not None:
+            yield AgentStreamEvent(event="delta", data={"text": early.assistant_message})
             yield AgentStreamEvent(
                 event="done",
                 data={
-                    "conversation_id": refusal.conversation_id,
-                    "assistant_message": refusal.assistant_message,
+                    "conversation_id": early.conversation_id,
+                    "assistant_message": early.assistant_message,
                     "citations": [],
                     "proposals_created": [],
                     "tool_executions_summary": [],
-                    "usage": {**refusal.usage.model_dump(), "latency_ms": 0},
-                    "provider": refusal.provider,
-                    "model": refusal.model,
-                    "finish_reason": refusal.finish_reason,
-                    "out_of_scope": True,
+                    "usage": {**early.usage.model_dump(), "latency_ms": 0},
+                    "provider": early.provider,
+                    "model": early.model,
+                    "finish_reason": early.finish_reason,
+                    "out_of_scope": early.out_of_scope,
                     "summary_update": None,
-                    "correlation_id": refusal.correlation_id,
+                    "correlation_id": early.correlation_id,
                 },
             )
             return
@@ -56,6 +56,7 @@ class StreamAgentTurnUseCase:
         seen_signatures: set[str] = set()
         tool_summaries: list[ToolExecutionSummary] = []
         citations: list[Citation] = []
+        active_tier: ModelTierLevel = prepared.evaluation.tier
         last_provider: str | None = None
         last_model: str | None = None
         last_finish_reason = "stop"
@@ -73,6 +74,7 @@ class StreamAgentTurnUseCase:
                 self._agent.build_llm_request(
                     prepared=prepared,
                     total_tokens_used=total_usage.total_tokens,
+                    tier_override=active_tier,
                 )
             ):
                 if chunk.delta_text:
@@ -113,6 +115,12 @@ class StreamAgentTurnUseCase:
             )
             for summary in step_summaries:
                 yield AgentStreamEvent(event="tool", data=summary.model_dump())
+
+            active_tier = self._agent.next_escalated_tier(
+                current_tier=active_tier,
+                step_summaries=step_summaries,
+                max_allowed_tier=prepared.max_allowed_tier,
+            )
 
             if budget_exhausted:
                 last_finish_reason = "tool_budget_exceeded"

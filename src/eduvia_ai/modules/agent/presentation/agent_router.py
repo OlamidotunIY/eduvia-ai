@@ -46,7 +46,9 @@ async def run_agent_turn(
             teacher_context=teacher_ctx,
             raw_teacher_context_token=raw_teacher_token,
             correlation_id=payload.correlation_id or get_correlation_id(),
-            model_override=payload.model_override,
+            max_allowed_tier=payload.max_allowed_tier,
+            preloaded_context=payload.preloaded_context,
+            permitted_tools=payload.permitted_tools,
             metadata=payload.metadata,
         )
     )
@@ -95,7 +97,9 @@ async def stream_agent_turn(
         teacher_context=teacher_ctx,
         raw_teacher_context_token=raw_teacher_token,
         correlation_id=payload.correlation_id or get_correlation_id(),
-        model_override=payload.model_override,
+        max_allowed_tier=payload.max_allowed_tier,
+        preloaded_context=payload.preloaded_context,
+        permitted_tools=payload.permitted_tools,
         metadata=payload.metadata,
     )
 

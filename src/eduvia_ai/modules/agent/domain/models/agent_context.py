@@ -13,7 +13,6 @@ class AgentContext(BaseModel):
     billing_tier: str = "unknown"
     permissions: list[str] = Field(default_factory=list)
     tone: str = "warm"
-    preferred_model: str | None = None
     custom_notes: str | None = None
     conversation_summary: str | None = None
     recent_messages: list[ChatMessage] = Field(default_factory=list)

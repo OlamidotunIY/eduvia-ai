@@ -358,6 +358,66 @@ async def test_run_agent_turn_truncates_huge_tool_results_and_handles_tool_error
     assert '"status": "error"' in tool_msgs[1].content
 
 
+async def test_preloaded_context_skips_roundtrips_and_greeting_uses_zero_tokens() -> None:
+    from eduvia_ai.modules.agent.infrastructure.context import BackendContextBuilder
+
+    class _FailOnRoundTripBackend(_FakeBackendPort):
+        async def get_context(self, **kwargs: Any) -> dict[str, Any]:
+            raise AssertionError("Should not call GET /context when preloaded_context is set.")
+
+        async def get_tools_catalog(self, **kwargs: Any) -> dict[str, Any]:
+            raise AssertionError("Should not call GET /tools/catalog when permitted_tools is set.")
+
+    backend = _FailOnRoundTripBackend()
+    llm = _ScriptedLLM(
+        responses=[
+            LLMResponse(
+                provider="gemini",
+                model="gemini-4-hydrogen",
+                content="You have 1 classroom.",
+            )
+        ]
+    )
+    use_case = RunAgentTurnUseCase(
+        llm_provider=llm,
+        prompt_builder=EduviaTeacherPromptBuilder(),
+        scope_policy=ScopePolicy(),
+        context_builder=BackendContextBuilder(backend_port=backend),
+        tool_registry=BackendToolRegistry(backend_port=backend, read_only=True),
+    )
+
+    greeting_turn = _make_turn_input("hi")
+    greeting_res = await use_case.execute(greeting_turn)
+    assert greeting_res.provider == "eduvia-fastpath"
+    assert greeting_res.usage.total_tokens == 0
+    assert len(llm.requests) == 0
+
+    preloaded_turn = _make_turn_input("List my classrooms").model_copy(
+        update={
+            "preloaded_context": {
+                "teacher": {"firstName": "Ada", "lastName": "Lovelace", "timezone": "UTC"},
+                "organization": {"name": "Stem Academy", "country": "NG", "billingTier": "pro"},
+                "preferences": {"tone": "concise", "customNotes": None},
+                "conversation": {"summary": None},
+                "recentMessages": [],
+                "workspaceSummary": {"subjects": [{"id": "s1", "name": "Math"}]},
+            },
+            "permitted_tools": [
+                {
+                    "name": "get_my_classrooms",
+                    "description": "List classrooms",
+                    "mode": "read",
+                    "parametersSchema": {"type": "object", "properties": {}},
+                }
+            ],
+        }
+    )
+    ok_res = await use_case.execute(preloaded_turn)
+    assert ok_res.assistant_message == "You have 1 classroom."
+    assert len(llm.requests) == 1
+    assert llm.requests[0].tools[0].name == "get_my_classrooms"
+
+
 async def test_run_agent_turn_stops_when_tool_call_budget_exceeded() -> None:
     class _LoopingRegistry(ToolRegistryPort):
         async def list_read_tools(self, turn_input: AgentTurnInput) -> list[ToolSpec]:

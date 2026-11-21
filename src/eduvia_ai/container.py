@@ -11,6 +11,7 @@ from eduvia_ai.modules.agent.domain.models import TurnBudget
 from eduvia_ai.modules.agent.domain.policies import (
     ArgumentSanitizer,
     IntentClassifier,
+    PromptDifficultyEvaluator,
     ScopePolicy,
 )
 from eduvia_ai.modules.agent.infrastructure.context import BackendContextBuilder
@@ -19,7 +20,7 @@ from eduvia_ai.modules.agent.infrastructure.prompts import EduviaTeacherPromptBu
 from eduvia_ai.modules.agent.infrastructure.tools import BackendToolRegistry
 from eduvia_ai.shared.infrastructure.clients import NestJsInternalClient
 from eduvia_ai.shared.infrastructure.config import Settings
-from eduvia_ai.shared.infrastructure.llm import ResilientLLMRouter, build_llm_router
+from eduvia_ai.shared.infrastructure.llm import TieredLLMRouter, build_llm_router
 from eduvia_ai.shared.infrastructure.security import (
     InMemoryReplayStore,
     ServiceAuthManager,
@@ -34,7 +35,7 @@ class AppContainer:
     settings: Settings
     service_auth: ServiceAuthManager
     teacher_context_verifier: TeacherContextVerifier
-    llm_router: ResilientLLMRouter
+    llm_router: TieredLLMRouter
     nestjs_client: NestJsInternalClient
     run_agent_turn: RunAgentTurnUseCase
     stream_agent_turn: StreamAgentTurnUseCase
@@ -49,6 +50,7 @@ class AppContainer:
         nestjs_client = NestJsInternalClient(settings=settings, auth_manager=service_auth)
         scope_policy = ScopePolicy()
         intent_classifier = IntentClassifier(scope_policy)
+        difficulty_evaluator = PromptDifficultyEvaluator()
         context_builder = BackendContextBuilder(backend_port=nestjs_client)
         tool_registry = BackendToolRegistry(
             backend_port=nestjs_client,
@@ -62,6 +64,7 @@ class AppContainer:
             prompt_builder=EduviaTeacherPromptBuilder(),
             scope_policy=scope_policy,
             intent_classifier=intent_classifier,
+            difficulty_evaluator=difficulty_evaluator,
             context_builder=context_builder,
             tool_registry=tool_registry,
             summarizer=summarizer,

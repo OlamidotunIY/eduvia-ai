@@ -10,10 +10,15 @@ from eduvia_ai.modules.agent.domain.models import (
     AgentTurnInput,
     AgentTurnResult,
     Citation,
+    PromptEvaluation,
     ToolExecutionSummary,
     TurnBudget,
 )
-from eduvia_ai.modules.agent.domain.policies import IntentClassifier, ScopePolicy
+from eduvia_ai.modules.agent.domain.policies import (
+    IntentClassifier,
+    PromptDifficultyEvaluator,
+    ScopePolicy,
+)
 from eduvia_ai.modules.agent.domain.ports import (
     ContextBuilderPort,
     ConversationSummarizerPort,
@@ -24,6 +29,7 @@ from eduvia_ai.shared.domain.errors import AuthorizationError, ExternalServiceEr
 from eduvia_ai.shared.domain.models import (
     ChatMessage,
     LLMRequest,
+    ModelTierLevel,
     TokenUsage,
     ToolCall,
     ToolDefinition,
@@ -39,11 +45,12 @@ class PreparedTurnState:
     context: AgentContext | None
     llm_tools: list[ToolDefinition]
     messages: list[ChatMessage]
-    model_choice: str | None
+    evaluation: PromptEvaluation
+    max_allowed_tier: ModelTierLevel
 
 
 class RunAgentTurnUseCase:
-    """Application use case executing a bounded Read-Only Teacher AI Agent turn."""
+    """Application use case executing a bounded, tier-routed Teacher AI Agent turn."""
 
     def __init__(
         self,
@@ -52,6 +59,7 @@ class RunAgentTurnUseCase:
         prompt_builder: SystemPromptBuilderPort,
         scope_policy: ScopePolicy,
         intent_classifier: IntentClassifier | None = None,
+        difficulty_evaluator: PromptDifficultyEvaluator | None = None,
         context_builder: ContextBuilderPort | None = None,
         tool_registry: ToolRegistryPort | None = None,
         summarizer: ConversationSummarizerPort | None = None,
@@ -61,6 +69,7 @@ class RunAgentTurnUseCase:
         self._prompt_builder = prompt_builder
         self._scope_policy = scope_policy
         self._intent_classifier = intent_classifier or IntentClassifier(scope_policy)
+        self._difficulty_evaluator = difficulty_evaluator or PromptDifficultyEvaluator()
         self._context_builder = context_builder
         self._tool_registry = tool_registry
         self._summarizer = summarizer
@@ -74,54 +83,78 @@ class RunAgentTurnUseCase:
     def budget(self) -> TurnBudget:
         return self._budget
 
-    def check_scope_or_refuse(self, turn_input: AgentTurnInput) -> AgentTurnResult | None:
+    def check_pre_flight(self, turn_input: AgentTurnInput) -> AgentTurnResult | None:
         ctx = turn_input.teacher_context
         if turn_input.conversation_id != ctx.conversation_id:
             raise AuthorizationError("Conversation ID does not match delegated teacher context.")
 
         classification = self._intent_classifier.classify(turn_input.message)
-        if classification.allowed:
-            return None
+        if not classification.allowed:
+            logger.info(
+                "agent_turn_scope_declined",
+                category=classification.category,
+                org_id=ctx.org_id,
+                teacher_id=ctx.teacher_id,
+                conversation_id=ctx.conversation_id,
+            )
+            return AgentTurnResult(
+                conversation_id=turn_input.conversation_id,
+                assistant_message=self._scope_policy.refusal_message,
+                out_of_scope=True,
+                finish_reason="scope_declined",
+                correlation_id=turn_input.correlation_id or ctx.correlation_id,
+            )
 
-        logger.info(
-            "agent_turn_scope_declined",
-            category=classification.category,
-            org_id=ctx.org_id,
-            teacher_id=ctx.teacher_id,
-            conversation_id=ctx.conversation_id,
+        early_eval = self._difficulty_evaluator.evaluate(
+            message=turn_input.message,
+            classification=classification,
+            max_allowed_tier=turn_input.max_allowed_tier,
         )
-        return AgentTurnResult(
-            conversation_id=turn_input.conversation_id,
-            assistant_message=self._scope_policy.refusal_message,
-            out_of_scope=True,
-            finish_reason="scope_declined",
-            correlation_id=turn_input.correlation_id or ctx.correlation_id,
-        )
+        if early_eval.trivial_greeting:
+            return AgentTurnResult(
+                conversation_id=turn_input.conversation_id,
+                assistant_message=self._difficulty_evaluator.trivial_greeting_reply,
+                provider="eduvia-fastpath",
+                model="heuristic-v1",
+                finish_reason="trivial_fast_path",
+                usage=TokenUsage(),
+                correlation_id=turn_input.correlation_id or ctx.correlation_id,
+            )
+
+        return None
 
     async def prepare_turn(self, turn_input: AgentTurnInput) -> PreparedTurnState:
-        context = (
-            await self._context_builder.build_context(turn_input)
-            if self._context_builder is not None
-            else None
+        async def _build_ctx() -> AgentContext | None:
+            if self._context_builder is None:
+                return None
+            return await self._context_builder.build_context(turn_input)
+
+        async def _list_tools() -> list[ToolDefinition]:
+            if self._tool_registry is None:
+                return []
+            specs = await self._tool_registry.list_read_tools(turn_input)
+            return [spec.to_llm_definition() for spec in specs if spec.mode == "read"]
+
+        context, llm_tools = await asyncio.gather(_build_ctx(), _list_tools())
+        classification = self._intent_classifier.classify(turn_input.message)
+        evaluation = self._difficulty_evaluator.evaluate(
+            message=turn_input.message,
+            classification=classification,
+            history_count=len(context.recent_messages) if context is not None else 0,
+            has_summary=bool(context and context.conversation_summary),
+            max_allowed_tier=turn_input.max_allowed_tier,
         )
-        tool_specs = (
-            await self._tool_registry.list_read_tools(turn_input)
-            if self._tool_registry is not None
-            else []
-        )
-        llm_tools = [spec.to_llm_definition() for spec in tool_specs if spec.mode == "read"]
+
         messages: list[ChatMessage] = [
             *self._prompt_builder.build_messages(turn_input, context=context),
             ChatMessage(role="user", content=turn_input.message),
         ]
-        model_choice = turn_input.model_override or (
-            context.preferred_model if context is not None else None
-        )
         return PreparedTurnState(
             context=context,
             llm_tools=llm_tools,
             messages=messages,
-            model_choice=model_choice,
+            evaluation=evaluation,
+            max_allowed_tier=turn_input.max_allowed_tier,
         )
 
     def build_llm_request(
@@ -129,16 +162,25 @@ class RunAgentTurnUseCase:
         *,
         prepared: PreparedTurnState,
         total_tokens_used: int,
+        tier_override: ModelTierLevel | None = None,
     ) -> LLMRequest:
         remaining_tokens = max(
             128,
             self._budget.max_tokens_per_turn - total_tokens_used,
         )
+        active_tier = tier_override or prepared.evaluation.tier
+        tools = prepared.llm_tools if prepared.evaluation.attach_tools else []
+        max_out = min(
+            prepared.evaluation.max_output_tokens,
+            remaining_tokens,
+        )
         return LLMRequest(
             messages=prepared.messages,
-            tools=prepared.llm_tools,
-            max_output_tokens=min(2048, remaining_tokens),
-            model=prepared.model_choice,
+            tools=tools,
+            max_output_tokens=max_out,
+            tier=active_tier,
+            max_allowed_tier=prepared.max_allowed_tier,
+            require_tools=bool(tools),
         )
 
     async def execute_tool_batch(
@@ -269,6 +311,24 @@ class RunAgentTurnUseCase:
 
         return total_tool_calls, budget_exhausted, step_summaries
 
+    def next_escalated_tier(
+        self,
+        *,
+        current_tier: ModelTierLevel,
+        step_summaries: list[ToolExecutionSummary],
+        max_allowed_tier: ModelTierLevel,
+    ) -> ModelTierLevel:
+        if not step_summaries:
+            return current_tier
+        all_invalid = all(s.status == "invalid_arguments" for s in step_summaries)
+        if not all_invalid:
+            return current_tier
+        if current_tier == "low" and max_allowed_tier in ("medium", "high"):
+            return "medium"
+        if current_tier == "medium" and max_allowed_tier == "high":
+            return "high"
+        return current_tier
+
     def build_summary_update(
         self,
         *,
@@ -286,9 +346,9 @@ class RunAgentTurnUseCase:
         )
 
     async def execute(self, turn_input: AgentTurnInput) -> AgentTurnResult:
-        refusal = self.check_scope_or_refuse(turn_input)
-        if refusal is not None:
-            return refusal
+        early = self.check_pre_flight(turn_input)
+        if early is not None:
+            return early
 
         prepared = await self.prepare_turn(turn_input)
         ctx = turn_input.teacher_context
@@ -298,6 +358,7 @@ class RunAgentTurnUseCase:
         seen_signatures: set[str] = set()
         tool_summaries: list[ToolExecutionSummary] = []
         citations: list[Citation] = []
+        active_tier: ModelTierLevel = prepared.evaluation.tier
         last_provider: str | None = None
         last_model: str | None = None
         last_finish_reason = "stop"
@@ -312,6 +373,7 @@ class RunAgentTurnUseCase:
                 self.build_llm_request(
                     prepared=prepared,
                     total_tokens_used=total_usage.total_tokens,
+                    tier_override=active_tier,
                 )
             )
             last_provider = llm_response.provider
@@ -330,7 +392,7 @@ class RunAgentTurnUseCase:
                     tool_calls=llm_response.tool_calls,
                 )
             )
-            total_tool_calls, budget_exhausted, _ = await self.execute_tool_batch(
+            total_tool_calls, budget_exhausted, step_summaries = await self.execute_tool_batch(
                 turn_input=turn_input,
                 tool_calls=llm_response.tool_calls,
                 messages=prepared.messages,
@@ -338,6 +400,11 @@ class RunAgentTurnUseCase:
                 total_tool_calls=total_tool_calls,
                 tool_summaries=tool_summaries,
                 citations=citations,
+            )
+            active_tier = self.next_escalated_tier(
+                current_tier=active_tier,
+                step_summaries=step_summaries,
+                max_allowed_tier=prepared.max_allowed_tier,
             )
             if budget_exhausted:
                 last_finish_reason = "tool_budget_exceeded"
@@ -366,6 +433,8 @@ class RunAgentTurnUseCase:
             org_id=ctx.org_id,
             teacher_id=ctx.teacher_id,
             conversation_id=ctx.conversation_id,
+            routed_tier=active_tier,
+            difficulty_score=prepared.evaluation.score,
             provider=last_provider,
             model=last_model,
             total_tokens=total_usage.total_tokens,

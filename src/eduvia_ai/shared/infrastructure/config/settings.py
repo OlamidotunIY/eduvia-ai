@@ -43,19 +43,21 @@ class Settings(BaseSettings):
     default_llm_provider: Literal["gemini", "groq", "openai"] = "gemini"
     fallback_llm_provider: Literal["gemini", "groq", "openai"] | None = "groq"
     allow_mock_llm: bool = False
+    allow_paid_models: bool = False
+    model_registry_path: str = "config/model_tiers.json"
 
     gemini_api_key: SecretStr | None = None
-    gemini_default_model: str = "gemini-2.5-flash"
+    gemini_default_model: str = "gemini-4-hydrogen"
     gemini_timeout_seconds: float = Field(default=30.0, gt=0.5, le=120.0)
     gemini_max_retries: int = Field(default=2, ge=0, le=5)
 
     groq_api_key: SecretStr | None = None
-    groq_default_model: str = "llama-3.3-70b-versatile"
+    groq_default_model: str = "openai/gpt-oss-120b"
     groq_timeout_seconds: float = Field(default=30.0, gt=0.5, le=120.0)
     groq_max_retries: int = Field(default=2, ge=0, le=5)
 
     openai_api_key: SecretStr | None = None
-    openai_default_model: str = "gpt-4.1-mini"
+    openai_default_model: str = "gpt-6.2-sol"
     openai_timeout_seconds: float = Field(default=30.0, gt=0.5, le=120.0)
     openai_max_retries: int = Field(default=2, ge=0, le=5)
 

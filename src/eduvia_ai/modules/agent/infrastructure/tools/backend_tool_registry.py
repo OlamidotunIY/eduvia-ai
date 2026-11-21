@@ -26,7 +26,29 @@ class BackendToolRegistry(ToolRegistryPort):
         self._validator = argument_validator or ToolArgumentValidator()
         self._read_only = read_only
 
+    def parse_raw_tools(self, raw_tools: list[dict[str, Any]]) -> list[ToolSpec]:
+        specs: list[ToolSpec] = []
+        for raw in raw_tools:
+            spec = ToolSpec(
+                name=str(raw.get("name") or ""),
+                description=str(raw.get("description") or ""),
+                parameters_schema=dict(
+                    raw.get("parametersSchema") or raw.get("parameters_schema") or {}
+                ),
+                mode="write" if raw.get("mode") == "write" else "read",
+                required_permission=(
+                    raw.get("requiredPermission") or raw.get("required_permission")
+                ),
+            )
+            if self._read_only and spec.mode != "read":
+                continue
+            specs.append(spec)
+        return specs
+
     async def list_read_tools(self, turn_input: AgentTurnInput) -> list[ToolSpec]:
+        if turn_input.permitted_tools is not None:
+            return self.parse_raw_tools(turn_input.permitted_tools)
+
         if self._backend is None or not turn_input.raw_teacher_context_token:
             return []
 
@@ -45,23 +67,7 @@ class BackendToolRegistry(ToolRegistryPort):
             )
             return []
 
-        specs: list[ToolSpec] = []
-        for raw in catalog.get("tools", []):
-            spec = ToolSpec(
-                name=str(raw.get("name") or ""),
-                description=str(raw.get("description") or ""),
-                parameters_schema=dict(
-                    raw.get("parametersSchema") or raw.get("parameters_schema") or {}
-                ),
-                mode="write" if raw.get("mode") == "write" else "read",
-                required_permission=(
-                    raw.get("requiredPermission") or raw.get("required_permission")
-                ),
-            )
-            if self._read_only and spec.mode != "read":
-                continue
-            specs.append(spec)
-        return specs
+        return self.parse_raw_tools(list(catalog.get("tools") or []))
 
     async def execute_read_tool(
         self,

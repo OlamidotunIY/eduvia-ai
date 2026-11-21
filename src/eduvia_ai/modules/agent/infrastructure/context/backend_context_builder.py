@@ -32,6 +32,9 @@ class BackendContextBuilder(ContextBuilderPort):
             hydrated_from_backend=False,
         )
 
+        if turn_input.preloaded_context is not None:
+            return self.map_payload(turn_input.preloaded_context, fallback)
+
         if self._backend is None or not turn_input.raw_teacher_context_token:
             return fallback
 
@@ -52,13 +55,15 @@ class BackendContextBuilder(ContextBuilderPort):
             )
             return fallback
 
-        return self._map_payload(payload, fallback)
+        return self.map_payload(payload, fallback)
 
-    def _map_payload(
+    def map_payload(
         self,
         payload: dict[str, Any],
-        fallback: AgentContext,
+        fallback: AgentContext | None = None,
     ) -> AgentContext:
+        base_permissions = fallback.permissions if fallback is not None else []
+        base_tier = fallback.billing_tier if fallback is not None else "unknown"
         teacher = payload.get("teacher") or {}
         org = payload.get("organization") or {}
         prefs = payload.get("preferences") or {}
@@ -87,10 +92,9 @@ class BackendContextBuilder(ContextBuilderPort):
             teacher_timezone=str(teacher.get("timezone") or "UTC"),
             org_name=org.get("name"),
             org_country=org.get("country"),
-            billing_tier=str(org.get("billingTier") or fallback.billing_tier),
-            permissions=[str(p) for p in (payload.get("permissions") or fallback.permissions)],
+            billing_tier=str(org.get("billingTier") or base_tier),
+            permissions=[str(p) for p in (payload.get("permissions") or base_permissions)],
             tone=str(prefs.get("tone") or "warm"),
-            preferred_model=prefs.get("defaultModel"),
             custom_notes=prefs.get("customNotes"),
             conversation_summary=convo.get("summary"),
             recent_messages=history,
