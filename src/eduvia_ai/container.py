@@ -46,6 +46,7 @@ from eduvia_ai.modules.voice.infrastructure.providers import (
 from eduvia_ai.shared.infrastructure.clients import NestJsInternalClient
 from eduvia_ai.shared.infrastructure.config import Settings
 from eduvia_ai.shared.infrastructure.llm import TieredLLMRouter, build_llm_router
+from eduvia_ai.shared.infrastructure.observability import MetricsCollector
 from eduvia_ai.shared.infrastructure.security import (
     InMemoryReplayStore,
     ServiceAuthManager,
@@ -73,6 +74,7 @@ class AppContainer:
     stream_agent_turn: StreamAgentTurnUseCase
     run_voice_turn: RunVoiceTurnUseCase
     stream_voice_session: StreamVoiceSessionUseCase
+    metrics: MetricsCollector
     redis_client: Redis | None = None
     elasticsearch_client: AsyncElasticsearch | None = None
 
@@ -134,6 +136,7 @@ class AppContainer:
             tts_provider=tts_provider,
             stream_agent_turn=stream_agent_turn,
         )
+        metrics = MetricsCollector()
         return cls(
             settings=settings,
             service_auth=service_auth,
@@ -151,6 +154,7 @@ class AppContainer:
             stream_agent_turn=stream_agent_turn,
             run_voice_turn=run_voice_turn,
             stream_voice_session=stream_voice_session,
+            metrics=metrics,
         )
 
     async def attach_elasticsearch(self, es_client: AsyncElasticsearch) -> None:

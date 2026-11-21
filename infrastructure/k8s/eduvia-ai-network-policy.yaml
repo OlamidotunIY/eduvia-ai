@@ -1,0 +1,20 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: eduvia-ai-internal-only
+  labels:
+    app: eduvia-ai
+spec:
+  podSelector:
+    matchLabels:
+      app: eduvia-ai
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: eduvia-app
+      ports:
+        - protocol: TCP
+          port: 8000

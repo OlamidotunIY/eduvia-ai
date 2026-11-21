@@ -14,6 +14,7 @@ from eduvia_ai.shared.infrastructure.logging import configure_logging, get_logge
 from eduvia_ai.shared.infrastructure.security import RedisReplayStore
 from eduvia_ai.shared.presentation.http import (
     health_router,
+    metrics_router,
     register_correlation_middleware,
     register_exception_handlers,
 )
@@ -79,6 +80,7 @@ def create_app(settings: Settings | None = None, *, connect_infra: bool = True) 
 
     v1_router = APIRouter(prefix="/v1")
     v1_router.include_router(health_router)
+    v1_router.include_router(metrics_router)
     v1_router.include_router(agent_router)
     v1_router.include_router(knowledge_router)
     v1_router.include_router(voice_router)
