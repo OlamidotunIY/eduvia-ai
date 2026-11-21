@@ -1,7 +1,7 @@
 from typing import Any
 
 from eduvia_ai.modules.agent.domain.models import AgentTurnInput, ToolSpec
-from eduvia_ai.modules.agent.domain.policies import ArgumentSanitizer
+from eduvia_ai.modules.agent.domain.policies import ArgumentSanitizer, ToolArgumentValidator
 from eduvia_ai.modules.agent.domain.ports import ToolRegistryPort
 from eduvia_ai.shared.domain.errors import AuthorizationError, ExternalServiceError
 from eduvia_ai.shared.domain.ports import EduviaBackendPort
@@ -11,17 +11,19 @@ logger = get_logger("agent.tool_registry")
 
 
 class BackendToolRegistry(ToolRegistryPort):
-    """Fetches permitted tools from NestJS and enforces strict Phase 3 Read-Only execution."""
+    """Fetches permitted tools from NestJS and enforces strict Phase 3/4 Read-Only execution."""
 
     def __init__(
         self,
         *,
         backend_port: EduviaBackendPort | None = None,
         argument_sanitizer: ArgumentSanitizer | None = None,
+        argument_validator: ToolArgumentValidator | None = None,
         read_only: bool = True,
     ) -> None:
         self._backend = backend_port
         self._sanitizer = argument_sanitizer or ArgumentSanitizer()
+        self._validator = argument_validator or ToolArgumentValidator()
         self._read_only = read_only
 
     async def list_read_tools(self, turn_input: AgentTurnInput) -> list[ToolSpec]:
@@ -80,6 +82,14 @@ class BackendToolRegistry(ToolRegistryPort):
             )
 
         sanitized_args = self._sanitizer.sanitize(arguments)
+        validation_errors = self._validator.validate(spec, sanitized_args)
+        if validation_errors:
+            return {
+                "status": "invalid_arguments",
+                "tool": tool_name,
+                "errors": validation_errors,
+            }
+
         return await self._backend.execute_tool(
             teacher_context_token=turn_input.raw_teacher_context_token,
             tool_name=tool_name,

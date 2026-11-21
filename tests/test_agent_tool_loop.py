@@ -221,6 +221,94 @@ async def test_run_agent_turn_executes_bounded_read_tool_loop_and_enforces_budge
     assert backend.executed == [("list_classrooms", {"limit": 5})]
 
 
+async def test_run_agent_turn_executes_tools_concurrently_and_validates_args() -> None:
+    import asyncio
+
+    class _ParallelAndValidatedBackend(EduviaBackendPort):
+        def __init__(self) -> None:
+            self.active = 0
+            self.max_concurrent = 0
+            self.executed: list[str] = []
+
+        async def ping_health(self) -> bool:
+            return True
+
+        async def get_context(self, **kwargs: Any) -> dict[str, Any]:
+            return {}
+
+        async def get_tools_catalog(self, **kwargs: Any) -> dict[str, Any]:
+            return {
+                "tools": [
+                    {
+                        "name": "tool_a",
+                        "description": "Read A",
+                        "mode": "read",
+                        "parametersSchema": {
+                            "type": "object",
+                            "properties": {"id": {"type": "string", "minLength": 1}},
+                            "required": ["id"],
+                            "additionalProperties": False,
+                        },
+                    },
+                    {
+                        "name": "tool_b",
+                        "description": "Read B",
+                        "mode": "read",
+                        "parametersSchema": {"type": "object", "properties": {}},
+                    },
+                ]
+            }
+
+        async def execute_tool(self, *, tool_name: str, **kwargs: Any) -> dict[str, Any]:
+            self.active += 1
+            self.max_concurrent = max(self.max_concurrent, self.active)
+            await asyncio.sleep(0.03)
+            self.active -= 1
+            self.executed.append(tool_name)
+            return {"executionId": f"exec-{tool_name}", "ok": True}
+
+        async def propose_action(self, **kwargs: Any) -> dict[str, Any]:
+            return {}
+
+        async def append_conversation_message(self, **kwargs: Any) -> dict[str, Any]:
+            return {}
+
+    backend = _ParallelAndValidatedBackend()
+    registry = BackendToolRegistry(backend_port=backend, read_only=True)
+    llm = _ScriptedLLM(
+        responses=[
+            LLMResponse(
+                provider="mock",
+                model="gpt-test",
+                content="",
+                tool_calls=[
+                    ToolCall(id="c1", name="tool_a", arguments={"id": "cls-1"}),
+                    ToolCall(id="c2", name="tool_b", arguments={}),
+                    # Missing required 'id' -> blocked client-side before backend HTTP call
+                    ToolCall(id="c3", name="tool_a", arguments={}),
+                ],
+            ),
+            LLMResponse(provider="mock", model="gpt-test", content="Done."),
+        ]
+    )
+    use_case = RunAgentTurnUseCase(
+        llm_provider=llm,
+        prompt_builder=EduviaTeacherPromptBuilder(),
+        scope_policy=ScopePolicy(),
+        tool_registry=registry,
+    )
+
+    result = await use_case.execute(_make_turn_input("Check classroom data"))
+    assert result.assistant_message == "Done."
+    assert backend.max_concurrent == 2
+    assert set(backend.executed) == {"tool_a", "tool_b"}
+    assert [s.status for s in result.tool_executions_summary] == [
+        "succeeded",
+        "succeeded",
+        "invalid_arguments",
+    ]
+
+
 async def test_run_agent_turn_truncates_huge_tool_results_and_handles_tool_errors() -> None:
     from eduvia_ai.shared.domain.errors import ExternalServiceError
 

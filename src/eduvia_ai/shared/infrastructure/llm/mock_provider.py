@@ -33,7 +33,14 @@ class MockLLMProvider(LLMProviderPort):
     async def stream(self, request: LLMRequest) -> AsyncIterator[StreamChunk]:
         resp = await self.generate(request)
         yield StreamChunk(delta_text=resp.content, is_final=False)
-        yield StreamChunk(delta_text="", usage=resp.usage, is_final=True)
+        yield StreamChunk(
+            delta_text="",
+            usage=resp.usage,
+            provider=resp.provider,
+            model=resp.model,
+            finish_reason=resp.finish_reason,
+            is_final=True,
+        )
 
     async def health_check(self) -> bool:
         return True

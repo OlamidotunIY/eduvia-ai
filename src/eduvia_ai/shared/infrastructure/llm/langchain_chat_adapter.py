@@ -1,4 +1,5 @@
 import asyncio
+import json
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
@@ -58,6 +59,7 @@ class LangChainChatAdapter(LLMProviderPort):
             temperature=request.temperature,
             max_output_tokens=request.max_output_tokens,
             tools=request.tools,
+            response_schema=request.response_schema,
         )
         lc_messages = self._to_langchain_messages(request)
 
@@ -84,29 +86,20 @@ class LangChainChatAdapter(LLMProviderPort):
             temperature=request.temperature,
             max_output_tokens=request.max_output_tokens,
             tools=request.tools,
+            response_schema=request.response_schema,
         )
         lc_messages = self._to_langchain_messages(request)
 
-        final_usage: TokenUsage | None = None
+        gathered: Any = None
         try:
             async for chunk in runnable.astream(lc_messages):
-                text = self._extract_text(chunk.content)
-                usage_meta = getattr(chunk, "usage_metadata", None)
-                if isinstance(usage_meta, dict):
-                    input_tokens = int(usage_meta.get("input_tokens") or 0)
-                    output_tokens = int(usage_meta.get("output_tokens") or 0)
-                    total_tokens = int(
-                        usage_meta.get("total_tokens") or (input_tokens + output_tokens)
-                    )
-                    if total_tokens > 0:
-                        final_usage = TokenUsage(
-                            input_tokens=input_tokens,
-                            output_tokens=output_tokens,
-                            total_tokens=total_tokens,
-                            estimated_cost_usd=estimate_token_cost_usd(
-                                model_name, input_tokens, output_tokens
-                            ),
-                        )
+                try:
+                    gathered = chunk if gathered is None else gathered + chunk
+                except TypeError:
+                    gathered = chunk
+
+                raw_content = getattr(chunk, "content", "")
+                text = self._extract_text(raw_content)
                 if text:
                     yield StreamChunk(delta_text=text, is_final=False)
         except (TimeoutError, httpx.TimeoutException) as exc:
@@ -114,7 +107,20 @@ class LangChainChatAdapter(LLMProviderPort):
         except Exception as exc:
             raise ProviderUnavailableError(f"{self.name} stream error: {exc}") from exc
 
-        yield StreamChunk(delta_text="", is_final=True, usage=final_usage)
+        parsed_final = (
+            self._parse_response(gathered, model_name=model_name, latency_ms=0)
+            if gathered is not None
+            else None
+        )
+        yield StreamChunk(
+            delta_text="",
+            tool_calls=parsed_final.tool_calls if parsed_final is not None else [],
+            usage=parsed_final.usage if parsed_final is not None else None,
+            provider=self.name,
+            model=model_name,
+            finish_reason=parsed_final.finish_reason if parsed_final is not None else "stop",
+            is_final=True,
+        )
 
     async def health_check(self) -> bool:
         return self._chat_model is not None or self._model_factory is not None
@@ -126,12 +132,15 @@ class LangChainChatAdapter(LLMProviderPort):
         temperature: float,
         max_output_tokens: int,
         tools: list[ToolDefinition],
+        response_schema: dict[str, Any] | None = None,
     ) -> Any:
         model: Any = (
             self._chat_model
             if self._chat_model is not None
             else self._model_factory(model_name, temperature, max_output_tokens)  # type: ignore[misc]
         )
+        if response_schema is not None and not tools:
+            return model.with_structured_output(response_schema, include_raw=True)
         if tools:
             tool_schemas = [
                 {
@@ -178,11 +187,43 @@ class LangChainChatAdapter(LLMProviderPort):
 
     def _parse_response(
         self,
-        message: BaseMessage,
+        message: Any,
         *,
         model_name: str,
         latency_ms: int,
     ) -> LLMResponse:
+        if isinstance(message, dict) and ("parsed" in message or "raw" in message):
+            raw_msg = message.get("raw")
+            parsed_obj = message.get("parsed")
+            if raw_msg is not None:
+                parsed_resp = self._parse_response(
+                    raw_msg, model_name=model_name, latency_ms=latency_ms
+                )
+                if parsed_obj is not None:
+                    serialized = (
+                        json.dumps(parsed_obj, default=str)
+                        if not isinstance(parsed_obj, str)
+                        else parsed_obj
+                    )
+                    parsed_resp = parsed_resp.model_copy(update={"content": serialized})
+                return parsed_resp
+            return LLMResponse(
+                provider=self.name,
+                model=model_name,
+                content=json.dumps(parsed_obj, default=str),
+                finish_reason="stop",
+                latency_ms=latency_ms,
+            )
+
+        if isinstance(message, dict):
+            return LLMResponse(
+                provider=self.name,
+                model=model_name,
+                content=json.dumps(message, default=str),
+                finish_reason="stop",
+                latency_ms=latency_ms,
+            )
+
         content = self._extract_text(getattr(message, "content", ""))
         raw_calls = getattr(message, "tool_calls", None) or []
         tool_calls = [

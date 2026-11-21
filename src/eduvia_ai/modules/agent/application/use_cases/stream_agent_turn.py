@@ -1,14 +1,24 @@
+import time
 from collections.abc import AsyncIterator
 
-from eduvia_ai.modules.agent.application.use_cases.run_agent_turn import RunAgentTurnUseCase
-from eduvia_ai.modules.agent.domain.models import AgentStreamEvent, AgentTurnInput
+from eduvia_ai.modules.agent.application.use_cases.run_agent_turn import (
+    RunAgentTurnUseCase,
+    _accumulate_usage,
+)
+from eduvia_ai.modules.agent.domain.models import (
+    AgentStreamEvent,
+    AgentTurnInput,
+    Citation,
+    ToolExecutionSummary,
+)
+from eduvia_ai.shared.domain.models import ChatMessage, TokenUsage, ToolCall
 
 
 class StreamAgentTurnUseCase:
-    """Streams an agent turn as Server-Sent Event domain records."""
+    """Streams an agent turn token-by-token with concurrent tool-step events."""
 
     def __init__(self, *, run_agent_turn: RunAgentTurnUseCase) -> None:
-        self._run_agent_turn = run_agent_turn
+        self._agent = run_agent_turn
 
     async def execute(self, turn_input: AgentTurnInput) -> AsyncIterator[AgentStreamEvent]:
         yield AgentStreamEvent(
@@ -16,41 +26,137 @@ class StreamAgentTurnUseCase:
             data={"phase": "starting", "conversation_id": turn_input.conversation_id},
         )
 
-        result = await self._run_agent_turn.execute(turn_input)
-
-        for tool_summary in result.tool_executions_summary:
+        refusal = self._agent.check_scope_or_refuse(turn_input)
+        if refusal is not None:
+            yield AgentStreamEvent(event="delta", data={"text": refusal.assistant_message})
             yield AgentStreamEvent(
-                event="tool",
-                data=tool_summary.model_dump(),
+                event="done",
+                data={
+                    "conversation_id": refusal.conversation_id,
+                    "assistant_message": refusal.assistant_message,
+                    "citations": [],
+                    "proposals_created": [],
+                    "tool_executions_summary": [],
+                    "usage": {**refusal.usage.model_dump(), "latency_ms": 0},
+                    "provider": refusal.provider,
+                    "model": refusal.model,
+                    "finish_reason": refusal.finish_reason,
+                    "out_of_scope": True,
+                    "summary_update": None,
+                    "correlation_id": refusal.correlation_id,
+                },
             )
+            return
 
-        text = result.assistant_message
-        chunk_size = 64
-        for idx in range(0, len(text), chunk_size):
-            yield AgentStreamEvent(
-                event="delta",
-                data={"text": text[idx : idx + chunk_size]},
+        prepared = await self._agent.prepare_turn(turn_input)
+        started_at = time.perf_counter()
+        budget = self._agent.budget
+        total_usage = TokenUsage()
+        total_tool_calls = 0
+        seen_signatures: set[str] = set()
+        tool_summaries: list[ToolExecutionSummary] = []
+        citations: list[Citation] = []
+        last_provider: str | None = None
+        last_model: str | None = None
+        last_finish_reason = "stop"
+        assistant_content = ""
+
+        for _step in range(budget.max_steps):
+            if time.perf_counter() - started_at >= budget.max_duration_seconds:
+                last_finish_reason = "budget_timeout"
+                break
+
+            step_text_parts: list[str] = []
+            step_tool_calls: list[ToolCall] = []
+
+            async for chunk in self._agent.llm_provider.stream(
+                self._agent.build_llm_request(
+                    prepared=prepared,
+                    total_tokens_used=total_usage.total_tokens,
+                )
+            ):
+                if chunk.delta_text:
+                    step_text_parts.append(chunk.delta_text)
+                    yield AgentStreamEvent(event="delta", data={"text": chunk.delta_text})
+                if chunk.is_final:
+                    step_tool_calls = list(chunk.tool_calls)
+                    total_usage = _accumulate_usage(total_usage, chunk.usage)
+                    if chunk.provider:
+                        last_provider = chunk.provider
+                    if chunk.model:
+                        last_model = chunk.model
+                    if chunk.finish_reason:
+                        last_finish_reason = chunk.finish_reason
+
+            step_text = "".join(step_text_parts)
+            if not step_tool_calls:
+                assistant_content = step_text
+                break
+
+            prepared.messages.append(
+                ChatMessage(
+                    role="assistant",
+                    content=step_text,
+                    tool_calls=step_tool_calls,
+                )
             )
+            total_tool_calls, budget_exhausted, step_summaries = (
+                await self._agent.execute_tool_batch(
+                    turn_input=turn_input,
+                    tool_calls=step_tool_calls,
+                    messages=prepared.messages,
+                    seen_signatures=seen_signatures,
+                    total_tool_calls=total_tool_calls,
+                    tool_summaries=tool_summaries,
+                    citations=citations,
+                )
+            )
+            for summary in step_summaries:
+                yield AgentStreamEvent(event="tool", data=summary.model_dump())
+
+            if budget_exhausted:
+                last_finish_reason = "tool_budget_exceeded"
+                assistant_content = (
+                    step_text
+                    or "I reached the maximum number of workspace lookups allowed for this turn."
+                )
+                if not step_text:
+                    yield AgentStreamEvent(event="delta", data={"text": assistant_content})
+                break
+        else:
+            last_finish_reason = "max_steps_reached"
+            if not assistant_content:
+                assistant_content = (
+                    "I reached the maximum reasoning steps allowed for this request. "
+                    "Please narrow down your question and try again."
+                )
+                yield AgentStreamEvent(event="delta", data={"text": assistant_content})
+
+        latency_ms = int((time.perf_counter() - started_at) * 1000)
+        summary_update = self._agent.build_summary_update(
+            context=prepared.context,
+            latest_user_message=turn_input.message,
+            latest_assistant_message=assistant_content,
+        )
 
         yield AgentStreamEvent(
             event="done",
             data={
-                "conversation_id": result.conversation_id,
-                "assistant_message": result.assistant_message,
-                "citations": [c.model_dump() for c in result.citations],
-                "proposals_created": [p.model_dump() for p in result.proposals_created],
-                "tool_executions_summary": [
-                    t.model_dump() for t in result.tool_executions_summary
-                ],
+                "conversation_id": turn_input.conversation_id,
+                "assistant_message": assistant_content,
+                "citations": [c.model_dump() for c in citations],
+                "proposals_created": [],
+                "tool_executions_summary": [t.model_dump() for t in tool_summaries],
                 "usage": {
-                    **result.usage.model_dump(),
-                    "latency_ms": result.latency_ms,
+                    **total_usage.model_dump(),
+                    "latency_ms": latency_ms,
                 },
-                "provider": result.provider,
-                "model": result.model,
-                "finish_reason": result.finish_reason,
-                "out_of_scope": result.out_of_scope,
-                "summary_update": result.summary_update,
-                "correlation_id": result.correlation_id,
+                "provider": last_provider,
+                "model": last_model,
+                "finish_reason": last_finish_reason,
+                "out_of_scope": False,
+                "summary_update": summary_update,
+                "correlation_id": turn_input.correlation_id
+                or turn_input.teacher_context.correlation_id,
             },
         )

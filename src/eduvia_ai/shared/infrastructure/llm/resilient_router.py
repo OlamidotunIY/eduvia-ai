@@ -74,15 +74,32 @@ class ResilientLLMRouter(LLMProviderPort):
 
     async def stream(self, request: LLMRequest) -> AsyncIterator[StreamChunk]:
         candidates = self._ordered_candidates()
-        provider = candidates[0]
-        breaker = self._breaker_for(provider.name)
-        try:
-            async for chunk in provider.stream(request):
-                yield chunk
-            breaker.record_success()
-        except Exception:
-            breaker.record_failure()
-            raise
+        last_error: Exception | None = None
+
+        for idx, provider in enumerate(candidates):
+            breaker = self._breaker_for(provider.name)
+            emitted_payload = False
+            try:
+                async for chunk in provider.stream(request):
+                    if chunk.delta_text or chunk.tool_calls:
+                        emitted_payload = True
+                    yield chunk
+                breaker.record_success()
+                return
+            except EduviaAiError as exc:
+                breaker.record_failure()
+                last_error = exc
+                if not emitted_payload and idx < len(candidates) - 1:
+                    logger.warning(
+                        "llm_stream_provider_fallback",
+                        failed_provider=provider.name,
+                        next_provider=candidates[idx + 1].name,
+                        error=exc.message,
+                    )
+                    continue
+                raise
+
+        raise last_error or ProviderUnavailableError("All configured LLM providers failed.")
 
     async def health_check(self) -> bool:
         candidates = [p for p in (self._primary, self._fallback) if p is not None]

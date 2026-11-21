@@ -197,3 +197,63 @@ def test_build_llm_router_prefers_gemini_and_groq_by_default() -> None:
     assert cfg.default_llm_provider == "gemini"
     assert cfg.fallback_llm_provider == "groq"
     assert router.configured_provider_names() == ["gemini", "groq"]
+
+
+async def test_langchain_adapter_supports_response_schema_structured_output() -> None:
+    structured_model = SimpleNamespace(
+        with_structured_output=lambda _schema, include_raw=True: SimpleNamespace(
+            ainvoke=AsyncMock(
+                return_value={
+                    "raw": AIMessage(
+                        content="",
+                        usage_metadata={
+                            "input_tokens": 20,
+                            "output_tokens": 10,
+                            "total_tokens": 30,
+                        },
+                    ),
+                    "parsed": {"summary": "Algebra quiz scores improved", "topics": ["Linear"]},
+                }
+            )
+        )
+    )
+
+    provider = GeminiProvider(
+        api_key="gem-test-key",
+        default_model="gemini-2.5-flash",
+        chat_model=structured_model,  # type: ignore[arg-type]
+    )
+    resp = await provider.generate(
+        LLMRequest(
+            messages=[ChatMessage(role="user", content="Return JSON summary")],
+            response_schema={"type": "object", "properties": {"summary": {"type": "string"}}},
+        )
+    )
+    assert '"Algebra quiz scores improved"' in resp.content
+    assert resp.usage.total_tokens == 30
+
+
+async def test_router_stream_falls_back_before_first_chunk() -> None:
+    class _FailingStreamProvider:
+        name = "gemini"
+
+        async def stream(self, _request: LLMRequest):
+            raise ProviderUnavailableError("stream init failed")
+            yield  # pragma: no cover
+
+    class _WorkingStreamProvider:
+        name = "groq"
+
+        async def stream(self, _request: LLMRequest):
+            from eduvia_ai.shared.domain.models import StreamChunk
+
+            yield StreamChunk(delta_text="Recovered ", provider="groq")
+            yield StreamChunk(delta_text="", is_final=True, provider="groq")
+
+    router = ResilientLLMRouter(
+        primary=_FailingStreamProvider(),  # type: ignore[arg-type]
+        fallback=_WorkingStreamProvider(),  # type: ignore[arg-type]
+    )
+    req = LLMRequest(messages=[ChatMessage(role="user", content="hi")])
+    chunks = [c async for c in router.stream(req)]
+    assert chunks[0].delta_text == "Recovered "
