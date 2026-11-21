@@ -39,7 +39,8 @@ class PromptDifficultyEvaluator:
     )
     _WORKSPACE_WRITE_VERBS = re.compile(
         r"\b(create|update|pause|close|enroll|add student|remove|schedule|"
-        r"reschedule|start|complete|cancel|assign|cover|save|post|send|notify|propose)\b",
+        r"reschedule|start|complete|cancel|assign|publish|attach|cover|save|"
+        r"post|send|notify|propose)\b",
         re.IGNORECASE,
     )
 

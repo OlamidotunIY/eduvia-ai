@@ -76,6 +76,39 @@ class _WriteBackendMock(EduviaBackendPort):
                         "additionalProperties": False,
                     },
                 },
+                {
+                    "name": "publish_assignment",
+                    "description": "Propose publishing board assignment",
+                    "mode": "write",
+                    "category": "reports_and_assessments",
+                    "riskLevel": "high",
+                    "alwaysRequireApproval": True,
+                    "parametersSchema": {
+                        "type": "object",
+                        "properties": {
+                            "boardId": {"type": "string", "minLength": 1},
+                            "questionId": {"type": "string", "minLength": 1},
+                        },
+                        "additionalProperties": False,
+                    },
+                },
+                {
+                    "name": "send_student_message",
+                    "description": "Propose sending a direct message to a student",
+                    "mode": "write",
+                    "category": "messaging",
+                    "riskLevel": "medium",
+                    "alwaysRequireApproval": False,
+                    "parametersSchema": {
+                        "type": "object",
+                        "properties": {
+                            "studentId": {"type": "string", "minLength": 1},
+                            "content": {"type": "string", "minLength": 1},
+                        },
+                        "required": ["studentId", "content"],
+                        "additionalProperties": False,
+                    },
+                },
             ],
         }
 
@@ -242,7 +275,12 @@ async def test_registry_sanitizes_and_gates_write_proposals() -> None:
     turn_input = _turn_input()
 
     permitted = await registry.list_permitted_tools(turn_input)
-    assert {s.name for s in permitted} == {"get_my_classrooms", "schedule_lesson"}
+    assert {s.name for s in permitted} == {
+        "get_my_classrooms",
+        "schedule_lesson",
+        "publish_assignment",
+        "send_student_message",
+    }
 
     with pytest.raises(AuthorizationError):
         await registry.execute_read_tool(
@@ -343,3 +381,38 @@ async def test_stream_agent_turn_emits_proposal_sse_event() -> None:
     assert proposal_events[0].data["auto_executed"] is True
     assert len(done_event.data["proposals_created"]) == 1
     assert done_event.data["proposals_created"][0]["status"] == "executed"
+
+
+async def test_phase6_assignment_and_student_messaging_proposals_route_cleanly() -> None:
+    backend = _WriteBackendMock(auto_execute=False)
+    registry = BackendToolRegistry(
+        backend_port=backend,
+        argument_sanitizer=ArgumentSanitizer(),
+        read_only=False,
+    )
+    turn_input = _turn_input(
+        "Publish the Biology assignment on board-1 and message student-1"
+    )
+
+    pub_res = await registry.propose_write_action(
+        turn_input=turn_input,
+        tool_name="publish_assignment",
+        arguments={"boardId": "board-1", "questionId": "q-1"},
+        human_summary="Publish Biology assignment",
+        idempotency_key="idem-p6-pub",
+    )
+    msg_res = await registry.propose_write_action(
+        turn_input=turn_input,
+        tool_name="send_student_message",
+        arguments={"studentId": "student-1", "content": "Check the new assignment!"},
+        human_summary="Message student-1",
+        idempotency_key="idem-p6-msg",
+    )
+
+    assert pub_res["proposal"]["status"] == "pending_approval"
+    assert msg_res["proposal"]["status"] == "pending_approval"
+    assert [c["tool_name"] for c in backend.proposed_calls] == [
+        "publish_assignment",
+        "send_student_message",
+    ]
+
