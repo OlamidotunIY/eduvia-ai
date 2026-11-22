@@ -13,6 +13,9 @@ if (-not (Test-Path $EnvFile)) {
 
 Write-Host "=> Building Eduvia AI Docker image (eduvia/ai:latest)..." -ForegroundColor Cyan
 docker build -t eduvia/ai:latest .
+if ($LASTEXITCODE -ne 0) {
+    throw "Docker build failed for eduvia/ai:latest."
+}
 
 Write-Host "=> Creating/updating eduvia-ai-secrets..." -ForegroundColor Cyan
 kubectl create secret generic eduvia-ai-secrets --from-env-file=$EnvFile --dry-run=client -o yaml | kubectl apply -f -
