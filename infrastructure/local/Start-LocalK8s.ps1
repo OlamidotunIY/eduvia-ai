@@ -22,6 +22,7 @@ kubectl create secret generic eduvia-ai-secrets --from-env-file=$EnvFile --dry-r
 
 Write-Host "=> Applying Eduvia AI Kubernetes manifests..." -ForegroundColor Cyan
 kubectl apply -k infrastructure\k8s
+kubectl rollout restart deployment/eduvia-ai
 
 Write-Host "=> Waiting for deployment/eduvia-ai to become ready..." -ForegroundColor Cyan
 kubectl rollout status deployment/eduvia-ai --timeout=180s
