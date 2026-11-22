@@ -8,6 +8,7 @@ from redis.asyncio import Redis
 from eduvia_ai.container import AppContainer
 from eduvia_ai.modules.agent.presentation import agent_router
 from eduvia_ai.modules.knowledge.presentation import knowledge_router
+from eduvia_ai.modules.mathematics.presentation import math_router
 from eduvia_ai.modules.voice.presentation import voice_router
 from eduvia_ai.shared.infrastructure.config import Settings, get_settings
 from eduvia_ai.shared.infrastructure.logging import configure_logging, get_logger
@@ -83,6 +84,7 @@ def create_app(settings: Settings | None = None, *, connect_infra: bool = True) 
     v1_router.include_router(metrics_router)
     v1_router.include_router(agent_router)
     v1_router.include_router(knowledge_router)
+    v1_router.include_router(math_router)
     v1_router.include_router(voice_router)
     application.include_router(v1_router)
     return application

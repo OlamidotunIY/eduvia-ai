@@ -34,6 +34,11 @@ from eduvia_ai.modules.knowledge.infrastructure.embeddings import (
 from eduvia_ai.modules.knowledge.infrastructure.seed import (
     get_verified_eduvia_baseline_docs,
 )
+from eduvia_ai.modules.mathematics.application.use_cases import (
+    AnalyzeGraphExpressionUseCase,
+    RecognizeMathStrokesUseCase,
+    SolveMathExpressionUseCase,
+)
 from eduvia_ai.modules.voice.application.use_cases import (
     RunVoiceTurnUseCase,
     StreamVoiceSessionUseCase,
@@ -74,6 +79,9 @@ class AppContainer:
     stream_agent_turn: StreamAgentTurnUseCase
     run_voice_turn: RunVoiceTurnUseCase
     stream_voice_session: StreamVoiceSessionUseCase
+    recognize_math_strokes: RecognizeMathStrokesUseCase
+    solve_math_expression: SolveMathExpressionUseCase
+    analyze_graph_expression: AnalyzeGraphExpressionUseCase
     metrics: MetricsCollector
     redis_client: Redis | None = None
     elasticsearch_client: AsyncElasticsearch | None = None
@@ -136,6 +144,9 @@ class AppContainer:
             tts_provider=tts_provider,
             stream_agent_turn=stream_agent_turn,
         )
+        recognize_math_strokes = RecognizeMathStrokesUseCase()
+        solve_math_expression = SolveMathExpressionUseCase()
+        analyze_graph_expression = AnalyzeGraphExpressionUseCase()
         metrics = MetricsCollector()
         return cls(
             settings=settings,
@@ -154,6 +165,9 @@ class AppContainer:
             stream_agent_turn=stream_agent_turn,
             run_voice_turn=run_voice_turn,
             stream_voice_session=stream_voice_session,
+            recognize_math_strokes=recognize_math_strokes,
+            solve_math_expression=solve_math_expression,
+            analyze_graph_expression=analyze_graph_expression,
             metrics=metrics,
         )
 
