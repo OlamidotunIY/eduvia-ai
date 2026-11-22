@@ -15,7 +15,7 @@ else
     SSH_KEY = ~/.ssh/id_rsa_azure
 endif
 
-.PHONY: deploy-stack build-image logs
+.PHONY: deploy-stack build-image logs kb-start kb-stop kb-pods kb-logs
 
 deploy-stack:
 	$(if $(wildcard $(DEPLOY_ENV_FILE)),,$(error Missing deployment environment file: $(DEPLOY_ENV_FILE)))
@@ -32,3 +32,15 @@ build-image:
 
 logs:
 	$(SSH) $(SSH_OPTIONS) -t -i $(SSH_KEY) ubuntu@$(VM_IP) "export KUBECONFIG=/home/ubuntu/.kube/config && kubectl logs -l app=eduvia-ai --tail=200 --follow"
+
+kb-start:
+	powershell -ExecutionPolicy Bypass -File infrastructure/local/Start-LocalK8s.ps1
+
+kb-stop:
+	kubectl delete -k infrastructure/k8s
+
+kb-pods:
+	kubectl get pods -l app=eduvia-ai
+
+kb-logs:
+	kubectl logs -l app=eduvia-ai --tail=100 -f
