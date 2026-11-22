@@ -12,6 +12,11 @@ if TYPE_CHECKING:
 router = APIRouter(tags=["health"])
 
 
+@router.get("/health/live")
+async def liveness_check() -> dict[str, str]:
+    return {"status": "ok"}
+
+
 @router.get("/health", response_model=HealthResponse)
 async def health_check(request: Request) -> HealthResponse:
     container: AppContainer = request.app.state.container
