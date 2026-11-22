@@ -27,6 +27,7 @@ VoiceStreamEventType = Literal[
     "delta",
     "tool",
     "proposal",
+    "ui_action",
     "audio_chunk",
     "done",
     "error",

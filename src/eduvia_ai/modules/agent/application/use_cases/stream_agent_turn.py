@@ -120,6 +120,9 @@ class StreamAgentTurnUseCase:
             )
             for summary in step_summaries:
                 yield AgentStreamEvent(event="tool", data=summary.model_dump())
+                ui_action = self._build_ui_action(summary=summary, turn_input=turn_input)
+                if ui_action is not None:
+                    yield AgentStreamEvent(event="ui_action", data=ui_action)
             for proposal in proposals_created[prev_proposal_count:]:
                 yield AgentStreamEvent(event="proposal", data=proposal.model_dump())
 
@@ -175,3 +178,26 @@ class StreamAgentTurnUseCase:
                 or turn_input.teacher_context.correlation_id,
             },
         )
+
+    def _build_ui_action(
+        self,
+        *,
+        summary: ToolExecutionSummary,
+        turn_input: AgentTurnInput,
+    ) -> dict[str, object] | None:
+        if summary.status != "completed":
+            return None
+        ui_context = turn_input.metadata.get("uiContext")
+        if not isinstance(ui_context, dict):
+            return None
+        active = ui_context.get("activeEntityIds") or {}
+        if not isinstance(active, dict):
+            return None
+        board_id = active.get("boardId")
+        if summary.tool_name in ("solve_board_math", "plot_board_graph") and board_id:
+            return {
+                "actionType": "board_object_upsert",
+                "boardId": board_id,
+                "toolName": summary.tool_name,
+            }
+        return None

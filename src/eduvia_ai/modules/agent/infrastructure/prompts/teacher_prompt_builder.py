@@ -88,6 +88,33 @@ class EduviaTeacherPromptBuilder(SystemPromptBuilderPort):
                     )
                 )
 
+        ui_context = turn_input.metadata.get("uiContext")
+        if isinstance(ui_context, dict):
+            view_id = ui_context.get("currentViewId")
+            active_entities = ui_context.get("activeEntityIds") or {}
+            selected_ids = ui_context.get("selectedBoardObjectIds") or []
+            ui_parts: list[str] = []
+            if view_id:
+                ui_parts.append(f"view={view_id}")
+            if isinstance(active_entities, dict) and active_entities:
+                pairs = ", ".join(
+                    f"{k}={v}" for k, v in list(active_entities.items())[:6] if v
+                )
+                if pairs:
+                    ui_parts.append(f"active_entities=({pairs})")
+            if isinstance(selected_ids, list) and selected_ids:
+                ui_parts.append(
+                    "selected_board_objects="
+                    + ",".join(str(item) for item in selected_ids[:10])
+                )
+            if ui_parts:
+                messages.append(
+                    ChatMessage(
+                        role="system",
+                        content="Active frontend UI context: " + "; ".join(ui_parts) + ".",
+                    )
+                )
+
         if resolved.conversation_summary:
             messages.append(
                 ChatMessage(
