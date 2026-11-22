@@ -2,9 +2,25 @@ from math import ceil
 from threading import Lock
 from typing import Any
 
+from prometheus_client import Counter, Histogram
+
 from eduvia_ai.shared.infrastructure.logging import get_logger
 
 logger = get_logger("observability.metrics")
+
+_AI_TURNS_TOTAL = Counter(
+    "eduvia_ai_turns_total",
+    "Total Eduvia AI turns processed",
+    ["out_of_scope"],
+)
+_AI_TOKENS_TOTAL = Counter(
+    "eduvia_ai_tokens_total",
+    "Total LLM tokens consumed by Eduvia AI",
+)
+_AI_TURN_LATENCY_SECONDS = Histogram(
+    "eduvia_ai_turn_latency_seconds",
+    "Eduvia AI turn latency in seconds",
+)
 
 
 class MetricsCollector:
@@ -43,7 +59,11 @@ class MetricsCollector:
             self._total_turns += 1
             if out_of_scope:
                 self._out_of_scope_turns += 1
-            self._total_tokens += max(0, total_tokens)
+            _AI_TURNS_TOTAL.labels(out_of_scope=str(out_of_scope).lower()).inc()
+            safe_tokens = max(0, total_tokens)
+            self._total_tokens += safe_tokens
+            _AI_TOKENS_TOTAL.inc(safe_tokens)
+            _AI_TURN_LATENCY_SECONDS.observe(max(0.0, latency_ms) / 1000.0)
             self._total_cost_usd += max(0.0, estimated_cost_usd)
             self._latencies_ms.append(max(0.0, latency_ms))
             if len(self._latencies_ms) > 1000:

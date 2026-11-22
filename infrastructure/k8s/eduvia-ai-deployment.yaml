@@ -38,6 +38,8 @@ spec:
               value: "http://elasticsearch:9200"
             - name: ALLOW_MOCK_LLM
               value: "false"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://tempo:4318"
           livenessProbe:
             httpGet:
               path: /v1/health/live

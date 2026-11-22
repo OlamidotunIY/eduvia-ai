@@ -2,7 +2,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 
 from elasticsearch import AsyncElasticsearch
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from redis.asyncio import Redis
 
 from eduvia_ai.container import AppContainer
@@ -12,6 +13,7 @@ from eduvia_ai.modules.mathematics.presentation import math_router
 from eduvia_ai.modules.voice.presentation import voice_router
 from eduvia_ai.shared.infrastructure.config import Settings, get_settings
 from eduvia_ai.shared.infrastructure.logging import configure_logging, get_logger
+from eduvia_ai.shared.infrastructure.observability.otel_setup import configure_otel
 from eduvia_ai.shared.infrastructure.security import RedisReplayStore
 from eduvia_ai.shared.presentation.http import (
     health_router,
@@ -87,6 +89,12 @@ def create_app(settings: Settings | None = None, *, connect_infra: bool = True) 
     v1_router.include_router(math_router)
     v1_router.include_router(voice_router)
     application.include_router(v1_router)
+
+    @application.get("/metrics", include_in_schema=False)
+    async def prometheus_metrics() -> Response:
+        return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+    configure_otel(application, service_name=cfg.app_name)
     return application
 
 
