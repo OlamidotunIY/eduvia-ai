@@ -17,6 +17,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 COPY src ./src
+COPY config ./config
 COPY README.md ./
 RUN uv sync --frozen --no-dev
 
@@ -32,6 +33,7 @@ WORKDIR /app
 
 COPY --from=builder --chown=eduvia:python /app/.venv /app/.venv
 COPY --from=builder --chown=eduvia:python /app/src /app/src
+COPY --from=builder --chown=eduvia:python /app/config /app/config
 COPY --from=builder --chown=eduvia:python /app/pyproject.toml /app/pyproject.toml
 
 ENV PATH="/app/.venv/bin:$PATH" \
