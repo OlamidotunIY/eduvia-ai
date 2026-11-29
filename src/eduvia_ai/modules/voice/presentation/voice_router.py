@@ -11,11 +11,14 @@ from eduvia_ai.modules.agent.presentation.schemas import (
     UsageSummaryDto,
 )
 from eduvia_ai.modules.voice.application.use_cases import (
+    DictateStreamUseCase,
     RunVoiceTurnUseCase,
     StreamVoiceSessionUseCase,
 )
 from eduvia_ai.modules.voice.domain.models import VoiceTurnInput
 from eduvia_ai.modules.voice.presentation.schemas import (
+    DictateRequest,
+    DictateResponse,
     VoiceTurnRequest,
     VoiceTurnResponse,
 )
@@ -110,6 +113,49 @@ async def run_voice_turn(
         out_of_scope=turn.out_of_scope,
         summary_update=turn.summary_update,
         correlation_id=turn.correlation_id,
+    )
+
+
+@voice_router.post(
+    "/dictate",
+    response_model=DictateResponse,
+    dependencies=[Depends(verify_service_auth)],
+)
+async def dictate_stream_chunk(
+    request: Request,
+    payload: DictateRequest,
+    _teacher_ctx: TeacherContextClaims = Depends(require_teacher_context),
+) -> DictateResponse:
+    audio_bytes = b""
+    if payload.audio_base64:
+        try:
+            audio_bytes = base64.b64decode(payload.audio_base64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise EduviaAiError(
+                "Invalid base64 audio payload.",
+                code="INVALID_VOICE_AUDIO",
+                status_code=400,
+            ) from exc
+
+    use_case: DictateStreamUseCase = request.app.state.container.dictate_stream
+    result = await use_case.execute(
+        session_id=payload.session_id,
+        action=payload.action,
+        audio_bytes=audio_bytes,
+        audio_mime_type=payload.audio_mime_type,
+        filename=payload.filename,
+        draft_prefix=payload.draft_prefix,
+        context_hints=payload.context_hints,
+        reset_segment=payload.reset_segment,
+        max_allowed_tier=payload.max_allowed_tier,
+    )
+    return DictateResponse(
+        session_id=result.session_id,
+        transcript=result.transcript,
+        segment_text=result.segment_text,
+        raw_segment=result.raw_segment,
+        stt_provider=result.stt_provider,
+        is_final=result.is_final,
     )
 
 
