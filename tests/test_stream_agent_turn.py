@@ -113,10 +113,22 @@ async def test_stream_agent_turn_streams_tokens_live_after_tool_calls() -> None:
     stream_uc = StreamAgentTurnUseCase(run_agent_turn=run_uc)
 
     events = [evt async for evt in stream_uc.execute(turn_input)]
-    assert [e.event for e in events] == ["status", "tool", "delta", "delta", "done"]
-    assert events[2].data["text"] == "Hello "
-    assert events[3].data["text"] == "Teacher!"
-    done = events[4].data
+    assert [e.event for e in events] == [
+        "status",
+        "status",
+        "status",
+        "tool",
+        "status",
+        "delta",
+        "delta",
+        "done",
+    ]
+    assert events[1].data["phase"] == "thinking"
+    assert events[2].data["phase"] == "tool_running"
+    assert events[4].data["phase"] == "synthesizing"
+    assert events[5].data["text"] == "Hello "
+    assert events[6].data["text"] == "Teacher!"
+    done = events[7].data
     assert done["assistant_message"] == "Hello Teacher!"
     assert done["usage"]["total_tokens"] == 39
     assert done["provider"] == "stream-mock"
