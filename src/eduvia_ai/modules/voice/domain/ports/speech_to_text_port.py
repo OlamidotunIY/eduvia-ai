@@ -13,5 +13,6 @@ class SpeechToTextPort(ABC):
         audio_bytes: bytes,
         mime_type: str,
         filename: str = "utterance.webm",
+        prompt: str | None = None,
     ) -> TranscriptionResult:
         raise NotImplementedError
