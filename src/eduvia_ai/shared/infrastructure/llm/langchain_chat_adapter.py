@@ -112,10 +112,26 @@ class LangChainChatAdapter(LLMProviderPort):
             if gathered is not None
             else None
         )
+        final_usage = parsed_final.usage if parsed_final is not None else None
+        if final_usage is None or final_usage.total_tokens <= 0:
+            input_chars = sum(len(m.content or "") for m in request.messages)
+            output_chars = len(parsed_final.content) if parsed_final is not None else 0
+            if input_chars > 0 or output_chars > 0:
+                est_in = max(1, input_chars // 4) if input_chars > 0 else 0
+                est_out = max(1, output_chars // 4) if output_chars > 0 else 0
+                final_usage = TokenUsage(
+                    input_tokens=est_in,
+                    output_tokens=est_out,
+                    total_tokens=est_in + est_out,
+                    estimated_cost_usd=estimate_token_cost_usd(
+                        model_name, est_in, est_out
+                    ),
+                )
+
         yield StreamChunk(
             delta_text="",
             tool_calls=parsed_final.tool_calls if parsed_final is not None else [],
-            usage=parsed_final.usage if parsed_final is not None else None,
+            usage=final_usage,
             provider=self.name,
             model=model_name,
             finish_reason=parsed_final.finish_reason if parsed_final is not None else "stop",
