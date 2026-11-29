@@ -11,7 +11,9 @@ class InMemoryMockSttAdapter(SpeechToTextPort):
         audio_bytes: bytes,
         mime_type: str,
         filename: str = "utterance.webm",
+        prompt: str | None = None,
     ) -> TranscriptionResult:
+        _ = prompt
         decoded = ""
         if audio_bytes.startswith(b"TEXT:"):
             decoded = audio_bytes[5:].decode("utf-8", errors="ignore").strip()
