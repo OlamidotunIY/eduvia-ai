@@ -51,8 +51,23 @@ class GroqWhisperSttAdapter(SpeechToTextPort):
             )
 
         payload = resp.json()
+        raw_text = str(payload.get("text") or "").strip()
+        segments = payload.get("segments")
+        if raw_text and isinstance(segments, list) and len(segments) > 0:
+            speech_segments = [
+                seg
+                for seg in segments
+                if not (
+                    isinstance(seg, dict)
+                    and float(seg.get("no_speech_prob", 0.0)) > 0.72
+                    and float(seg.get("avg_logprob", 0.0)) < -0.95
+                )
+            ]
+            if not speech_segments:
+                raw_text = ""
+
         return TranscriptionResult(
-            text=str(payload.get("text") or "").strip(),
+            text=raw_text,
             language=payload.get("language"),
             duration_seconds=(
                 float(payload["duration"]) if payload.get("duration") is not None else None
