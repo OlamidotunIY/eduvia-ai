@@ -1,5 +1,7 @@
-TF_DIR ?= ../eduvia-backend/infrastructure/terraform
-VM_IP = $(shell terraform -chdir=$(TF_DIR) output -raw k3s_vm_public_ip)
+BACKEND_DIR ?= ../eduvia-backend
+TF_DIR ?= $(BACKEND_DIR)/infrastructure/terraform-aws
+AWS_OPS = powershell -NoProfile -ExecutionPolicy Bypass -File $(BACKEND_DIR)/infrastructure/scripts/aws-ops.ps1 -TfDir $(TF_DIR)
+COMPOSE_FILE = infrastructure/docker/docker-compose.yml
 SSH_OPTIONS = -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 -o StrictHostKeyChecking=no
 DEPLOY_ENV_FILE ?= .env.production
 DEPLOY_BRANCH ?= dev
@@ -8,15 +10,45 @@ AI_GIT_URL ?= https://github.com/OlamidotunIY/eduvia-ai.git
 ifeq ($(OS),Windows_NT)
     SSH = C:\Windows\sysnative\OpenSSH\ssh.exe
     SCP = C:\Windows\sysnative\OpenSSH\scp.exe
-    SSH_KEY = $(USERPROFILE)\.ssh\id_rsa_azure
+    SSH_KEY ?= $(if $(wildcard $(USERPROFILE)\.ssh\id_rsa_aws),$(USERPROFILE)\.ssh\id_rsa_aws,$(USERPROFILE)\.ssh\id_rsa_azure)
+    VM_IP = $(shell $(AWS_OPS) ip)
 else
     SSH = ssh
     SCP = scp
-    SSH_KEY = ~/.ssh/id_rsa_azure
+    SSH_KEY ?= $(if $(wildcard ~/.ssh/id_rsa_aws),~/.ssh/id_rsa_aws,~/.ssh/id_rsa_azure)
+    INSTANCE_ID = $(shell terraform -chdir=$(TF_DIR) output -raw instance_id)
+    AWS_REGION = $(shell terraform -chdir=$(TF_DIR) output -raw aws_region)
+    VM_IP = $(shell aws ec2 describe-instances --instance-ids $(INSTANCE_ID) --region $(AWS_REGION) --query "Reservations[0].Instances[0].PublicIpAddress" --output text)
 endif
 
-.PHONY: deploy-stack build-image logs kb-start kb-stop kb-pods kb-logs
+.PHONY: up down drop restart ps local-logs local-prune \
+        deploy-stack build-image prune-runtime-images logs
 
+# ── Local Docker Workflow ─────────────────────────────────────────────────────
+up:
+	docker compose -f $(COMPOSE_FILE) up -d --build
+
+down:
+	docker compose -f $(COMPOSE_FILE) down
+
+drop:
+	docker compose -f $(COMPOSE_FILE) down -v --remove-orphans
+
+restart:
+	docker compose -f $(COMPOSE_FILE) down
+	docker compose -f $(COMPOSE_FILE) up -d --build
+
+ps:
+	docker compose -f $(COMPOSE_FILE) ps
+
+local-logs:
+	docker compose -f $(COMPOSE_FILE) logs -f --tail=200
+
+local-prune:
+	docker builder prune -f
+	docker image prune -f
+
+# ── Remote AWS K3s Deployment ─────────────────────────────────────────────────
 deploy-stack:
 	$(if $(wildcard $(DEPLOY_ENV_FILE)),,$(error Missing deployment environment file: $(DEPLOY_ENV_FILE)))
 	@echo "=> Syncing $(DEPLOY_ENV_FILE) to Azure K3s VM..."
