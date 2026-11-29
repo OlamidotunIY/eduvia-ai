@@ -51,28 +51,21 @@ local-prune:
 # ── Remote AWS K3s Deployment ─────────────────────────────────────────────────
 deploy-stack:
 	$(if $(wildcard $(DEPLOY_ENV_FILE)),,$(error Missing deployment environment file: $(DEPLOY_ENV_FILE)))
-	@echo "=> Syncing $(DEPLOY_ENV_FILE) to Azure K3s VM..."
+	@echo "=> Syncing $(DEPLOY_ENV_FILE) to AWS K3s EC2 ($(VM_IP))..."
 	@$(SCP) -O $(SSH_OPTIONS) -i $(SSH_KEY) $(DEPLOY_ENV_FILE) ubuntu@$(VM_IP):/tmp/.env.ai.production
 	$(MAKE) build-image
 	@echo "=> Applying eduvia-ai-secrets and Kubernetes manifests..."
 	$(SSH) $(SSH_OPTIONS) -i $(SSH_KEY) ubuntu@$(VM_IP) "export KUBECONFIG=/home/ubuntu/.kube/config && trap 'rm -f /tmp/.env.ai.production' EXIT && kubectl create secret generic eduvia-ai-secrets --from-env-file=/tmp/.env.ai.production --dry-run=client -o yaml | kubectl apply -f - && AI_IMAGE=$$(cat /tmp/eduvia-ai-image) && kubectl apply -k eduvia-ai/infrastructure/k8s && kubectl set image deployment/eduvia-ai eduvia-ai=$$AI_IMAGE && kubectl rollout status deployment/eduvia-ai --timeout=180s"
+	$(MAKE) prune-runtime-images
 	@echo "=> Eduvia AI deployed successfully!"
 
 build-image:
-	@echo "=> Building commit-tagged Eduvia AI image and loading into K3s..."
+	@echo "=> Building commit-tagged Eduvia AI image and importing into K3s..."
 	$(SSH) $(SSH_OPTIONS) -i $(SSH_KEY) ubuntu@$(VM_IP) "if [ ! -d 'eduvia-ai' ]; then git clone $(AI_GIT_URL) eduvia-ai; fi && cd eduvia-ai && git fetch origin $(DEPLOY_BRANCH) && git checkout $(DEPLOY_BRANCH) && git pull --ff-only origin $(DEPLOY_BRANCH) && AI_IMAGE=eduvia/ai:$$(git rev-parse --short HEAD) && sudo docker build -t $$AI_IMAGE . && sudo docker save $$AI_IMAGE | sudo k3s ctr images import - && echo $$AI_IMAGE | sudo tee /tmp/eduvia-ai-image >/dev/null && echo \"Built $$AI_IMAGE\""
+
+prune-runtime-images:
+	@echo "=> Pruning unused Docker build cache and K3s images..."
+	$(SSH) $(SSH_OPTIONS) -i $(SSH_KEY) ubuntu@$(VM_IP) "sudo docker builder prune -af && sudo docker image prune -af && sudo k3s crictl rmi --prune"
 
 logs:
 	$(SSH) $(SSH_OPTIONS) -t -i $(SSH_KEY) ubuntu@$(VM_IP) "export KUBECONFIG=/home/ubuntu/.kube/config && kubectl logs -l app=eduvia-ai --tail=200 --follow"
-
-kb-start:
-	powershell -ExecutionPolicy Bypass -File infrastructure/local/Start-LocalK8s.ps1
-
-kb-stop:
-	kubectl delete -k infrastructure/k8s
-
-kb-pods:
-	kubectl get pods -l app=eduvia-ai
-
-kb-logs:
-	kubectl logs -l app=eduvia-ai --tail=100 -f
