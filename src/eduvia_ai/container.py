@@ -40,6 +40,7 @@ from eduvia_ai.modules.mathematics.application.use_cases import (
     SolveMathExpressionUseCase,
 )
 from eduvia_ai.modules.voice.application.use_cases import (
+    DictateStreamUseCase,
     RunVoiceTurnUseCase,
     StreamVoiceSessionUseCase,
 )
@@ -79,6 +80,7 @@ class AppContainer:
     stream_agent_turn: StreamAgentTurnUseCase
     run_voice_turn: RunVoiceTurnUseCase
     stream_voice_session: StreamVoiceSessionUseCase
+    dictate_stream: DictateStreamUseCase
     recognize_math_strokes: RecognizeMathStrokesUseCase
     solve_math_expression: SolveMathExpressionUseCase
     analyze_graph_expression: AnalyzeGraphExpressionUseCase
@@ -144,6 +146,11 @@ class AppContainer:
             tts_provider=tts_provider,
             stream_agent_turn=stream_agent_turn,
         )
+        dictate_stream = DictateStreamUseCase(
+            stt_provider=stt_provider,
+            llm_provider=llm_router,
+            repair_interim=False,
+        )
         recognize_math_strokes = RecognizeMathStrokesUseCase()
         solve_math_expression = SolveMathExpressionUseCase()
         analyze_graph_expression = AnalyzeGraphExpressionUseCase()
@@ -165,6 +172,7 @@ class AppContainer:
             stream_agent_turn=stream_agent_turn,
             run_voice_turn=run_voice_turn,
             stream_voice_session=stream_voice_session,
+            dictate_stream=dictate_stream,
             recognize_math_strokes=recognize_math_strokes,
             solve_math_expression=solve_math_expression,
             analyze_graph_expression=analyze_graph_expression,
