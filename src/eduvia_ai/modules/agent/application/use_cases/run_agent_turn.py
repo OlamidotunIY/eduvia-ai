@@ -341,13 +341,19 @@ class RunAgentTurnUseCase:
                     )
                     result_status = str(proposal_result.get("status") or "")
                     if result_status in ("invalid_arguments", "unavailable"):
-                        return (
-                            idx,
-                            proposal_result,
-                            ToolExecutionSummary(tool_name=call.name, status=result_status),
-                            None,
-                            None,
+                        summary_obj = ToolExecutionSummary(
+                            tool_name=call.name,
+                            status=result_status,
+                            execution_id=call.id,
+                            summary=_summarize_tool_outcome(
+                                call.name,
+                                result_status,
+                                proposal_result,
+                                human_summary,
+                            ),
                         )
+                        await _emit_summary(summary_obj)
+                        return (idx, proposal_result, summary_obj, None, None)
 
                     proposal_data = proposal_result.get("proposal") or {}
                     proposal_id = str(
@@ -374,6 +380,19 @@ class RunAgentTurnUseCase:
                             else None
                         ),
                     )
+                    outcome_status = "auto_executed" if auto_executed else "proposed"
+                    summary_obj = ToolExecutionSummary(
+                        tool_name=call.name,
+                        status=outcome_status,
+                        execution_id=proposal_id or call.id,
+                        summary=_summarize_tool_outcome(
+                            call.name,
+                            outcome_status,
+                            proposal_result,
+                            summary_model.human_summary,
+                        ),
+                    )
+                    await _emit_summary(summary_obj)
                     return (
                         idx,
                         proposal_result,
