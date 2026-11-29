@@ -102,6 +102,16 @@ class StreamAgentTurnUseCase:
                 last_finish_reason = "budget_timeout"
                 break
 
+            yield AgentStreamEvent(
+                event="status",
+                data={
+                    "phase": "thinking" if step_index == 0 else "synthesizing",
+                    "message": (
+                        "Thinking…" if step_index == 0 else "Synthesizing response…"
+                    ),
+                },
+            )
+
             step_text_parts: list[str] = []
             step_tool_calls: list[ToolCall] = []
 
