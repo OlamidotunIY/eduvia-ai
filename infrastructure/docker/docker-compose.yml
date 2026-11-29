@@ -1,25 +1,31 @@
 # ==============================================================================
 # Eduvia AI — Local Docker Compose
 # Connects to the shared `eduvia-net` created by `eduvia-backend`.
+# Usage: make up  (or docker compose -f infrastructure/docker/docker-compose.yml up -d --build)
 # ==============================================================================
+
+name: eduvia-ai
 
 services:
   eduvia-ai:
     build:
       context: ../..
       dockerfile: Dockerfile
+    image: eduvia/ai:local
     container_name: eduvia-ai
     restart: unless-stopped
     networks:
       - eduvia-net
     env_file:
-      - ../../.env
+      - path: ../../.env
+        format: raw
     environment:
       APP_ENV: development
       APP_PORT: 8000
       EDUVIA_BACKEND_INTERNAL_URL: http://eduvia-app:3000
       REDIS_URL: redis://redis:6379/0
       ELASTICSEARCH_URL: http://elasticsearch:9200
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
     ports:
       - "8000:8000"
     healthcheck:
