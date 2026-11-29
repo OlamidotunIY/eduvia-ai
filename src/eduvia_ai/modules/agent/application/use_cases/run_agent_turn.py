@@ -261,6 +261,7 @@ class RunAgentTurnUseCase:
         citations: list[Citation],
         proposals_created: list[ProposalSummary] | None = None,
         tool_modes: dict[str, str] | None = None,
+        on_tool_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     ) -> tuple[int, bool, list[ToolExecutionSummary]]:
         """Execute read calls or propose write actions concurrently within turn budget."""
         if self._tool_registry is None:
@@ -286,6 +287,16 @@ class RunAgentTurnUseCase:
 
             signature = f"{call.name}:{json.dumps(call.arguments, sort_keys=True)}"
             if signature in seen_signatures:
+                dup_summary = ToolExecutionSummary(
+                    tool_name=call.name,
+                    status="duplicate_skipped",
+                    execution_id=call.id,
+                    summary=_summarize_tool_outcome(
+                        call.name,
+                        "duplicate_skipped",
+                        {"reason": "Duplicate lookup suppressed by loop breaker."},
+                    ),
+                )
                 outputs[idx] = (
                     {
                         "status": "skipped",
