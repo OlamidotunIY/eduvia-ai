@@ -664,6 +664,62 @@ def _build_proposal_human_summary(tool_name: str, arguments: dict[str, Any]) -> 
     return label
 
 
+def _summarize_tool_outcome(
+    tool_name: str,
+    status: str,
+    payload: dict[str, Any],
+    human_summary: str | None = None,
+) -> str:
+    readable = tool_name.replace("_", " ").strip()
+    if status == "auto_executed":
+        base = human_summary or readable.capitalize()
+        return f"Executed: {base}"[:180]
+    if status == "proposed":
+        base = human_summary or readable.capitalize()
+        return f"Prepared proposal (awaiting approval): {base}"[:180]
+    if status == "duplicate_skipped":
+        return f"Skipped duplicate {readable} call (already retrieved)."[:180]
+    if status in ("denied", "error", "invalid_arguments", "unavailable"):
+        detail = str(
+            payload.get("error")
+            or payload.get("message")
+            or payload.get("reason")
+            or status.replace("_", " ")
+        ).strip()
+        return f"Failed ({readable}): {detail}"[:180]
+
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    if isinstance(data, dict):
+        if isinstance(data.get("summary"), str) and data["summary"].strip():
+            return data["summary"].strip()[:180]
+        for list_key in (
+            "items",
+            "classrooms",
+            "lessons",
+            "boards",
+            "students",
+            "questions",
+            "sections",
+            "reports",
+            "assignments",
+            "submissions",
+            "messages",
+            "results",
+        ):
+            val = data.get(list_key)
+            if isinstance(val, list):
+                count = len(val)
+                noun = list_key[:-1] if count == 1 and list_key.endswith("s") else list_key
+                return f"Retrieved {count} {noun} from {readable}."[:180]
+        for label_key in ("title", "name", "classroomName", "subject"):
+            val = data.get(label_key)
+            if isinstance(val, str) and val.strip():
+                return f"Loaded {readable} for \"{val.strip()}\"."[:180]
+        if isinstance(data.get("total"), (int, float)):
+            return f"Retrieved {int(data['total'])} matching records from {readable}."[:180]
+    return f"Completed {readable} successfully."[:180]
+
+
 def _accumulate_usage(current: TokenUsage, delta: TokenUsage | None) -> TokenUsage:
     if delta is None:
         return current
