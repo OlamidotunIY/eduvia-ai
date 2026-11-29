@@ -1,6 +1,7 @@
 import asyncio
 import json
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
@@ -205,7 +206,13 @@ class RunAgentTurnUseCase:
                 for passage in rag_output.passages
             ]
 
-        messages.append(ChatMessage(role="user", content=turn_input.message))
+        last_recent = messages[-1] if messages else None
+        if (
+            last_recent is None
+            or last_recent.role != "user"
+            or last_recent.content.strip() != turn_input.message.strip()
+        ):
+            messages.append(ChatMessage(role="user", content=turn_input.message))
         return PreparedTurnState(
             context=context,
             llm_tools=llm_tools,
