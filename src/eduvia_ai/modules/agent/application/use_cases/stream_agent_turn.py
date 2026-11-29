@@ -140,6 +140,15 @@ class StreamAgentTurnUseCase:
                 assistant_content = step_text
                 break
 
+            yield AgentStreamEvent(
+                event="status",
+                data={
+                    "phase": "tool_running",
+                    "message": _describe_tool_batch(step_tool_calls),
+                    "tools": [tc.name for tc in step_tool_calls],
+                },
+            )
+
             prepared.messages.append(
                 ChatMessage(
                     role="assistant",
@@ -148,21 +157,41 @@ class StreamAgentTurnUseCase:
                 )
             )
             prev_proposal_count = len(proposals_created)
-            total_tool_calls, budget_exhausted, step_summaries = (
-                await self._agent.execute_tool_batch(
-                    turn_input=turn_input,
-                    tool_calls=step_tool_calls,
-                    messages=prepared.messages,
-                    seen_signatures=seen_signatures,
-                    total_tool_calls=total_tool_calls,
-                    tool_summaries=tool_summaries,
-                    citations=citations,
-                    proposals_created=proposals_created,
-                    tool_modes=prepared.tool_modes,
-                )
-            )
+            tool_queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+
+            async def _on_tool_event(evt_payload: dict[str, Any]) -> None:
+                await tool_queue.put(evt_payload)
+
+            async def _run_batch() -> tuple[int, bool, list]:
+                try:
+                    return await self._agent.execute_tool_batch(
+                        turn_input=turn_input,
+                        tool_calls=step_tool_calls,
+                        messages=prepared.messages,
+                        seen_signatures=seen_signatures,
+                        total_tool_calls=total_tool_calls,
+                        tool_summaries=tool_summaries,
+                        citations=citations,
+                        proposals_created=proposals_created,
+                        tool_modes=prepared.tool_modes,
+                        on_tool_event=_on_tool_event,
+                    )
+                finally:
+                    await tool_queue.put(None)
+
+            batch_task = asyncio.create_task(_run_batch())
+            emitted_live = False
+            while True:
+                evt_payload = await tool_queue.get()
+                if evt_payload is None:
+                    break
+                emitted_live = True
+                yield AgentStreamEvent(event="tool", data=evt_payload)
+
+            total_tool_calls, budget_exhausted, step_summaries = await batch_task
             for summary in step_summaries:
-                yield AgentStreamEvent(event="tool", data=summary.model_dump())
+                if not emitted_live:
+                    yield AgentStreamEvent(event="tool", data=summary.model_dump())
                 ui_action = self._build_ui_action(summary=summary, turn_input=turn_input)
                 if ui_action is not None:
                     yield AgentStreamEvent(event="ui_action", data=ui_action)
