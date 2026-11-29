@@ -302,14 +302,20 @@ class RunAgentTurnUseCase:
                         "status": "skipped",
                         "reason": "Duplicate tool invocation suppressed by loop breaker.",
                     },
-                    ToolExecutionSummary(tool_name=call.name, status="duplicate_skipped"),
+                    dup_summary,
                     None,
                     None,
                 )
+                if on_tool_event is not None:
+                    await on_tool_event(dup_summary.model_dump())
             else:
                 seen_signatures.add(signature)
                 total_tool_calls += 1
                 pending_specs.append((idx, call, signature))
+
+        async def _emit_summary(item: ToolExecutionSummary) -> None:
+            if on_tool_event is not None:
+                await on_tool_event(item.model_dump())
 
         async def _run_one(
             idx: int, call: ToolCall
