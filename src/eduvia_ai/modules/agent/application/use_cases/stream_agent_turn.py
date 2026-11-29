@@ -17,6 +17,33 @@ from eduvia_ai.modules.agent.domain.models import (
 from eduvia_ai.shared.domain.models import ChatMessage, ModelTierLevel, TokenUsage, ToolCall
 
 
+_TOOL_STATUS_LABELS: dict[str, str] = {
+    "search_knowledge_base": "Searching Eduvia knowledge base…",
+    "get_my_classrooms": "Checking your classrooms…",
+    "list_classrooms": "Checking your classrooms…",
+    "get_classroom": "Inspecting classroom details…",
+    "get_my_lessons": "Checking your lesson schedule…",
+    "list_lessons": "Checking lesson schedule…",
+    "get_lesson": "Inspecting lesson details…",
+    "get_board": "Inspecting the learning board…",
+    "solve_board_math": "Solving math on the learning board…",
+    "plot_board_graph": "Plotting graph on the learning board…",
+    "search_questions": "Searching question bank…",
+    "get_student_progress": "Reviewing student progress…",
+    "list_lesson_reports": "Reviewing lesson reports…",
+}
+
+
+def _describe_tool_batch(tool_calls: list[ToolCall]) -> str:
+    if not tool_calls:
+        return "Running workspace tools…"
+    first = tool_calls[0].name
+    if first in _TOOL_STATUS_LABELS:
+        return _TOOL_STATUS_LABELS[first]
+    readable = first.replace("_", " ").strip()
+    return f"Running {readable}…"
+
+
 class StreamAgentTurnUseCase:
     """Streams an agent turn token-by-token with concurrent tool-step events."""
 
