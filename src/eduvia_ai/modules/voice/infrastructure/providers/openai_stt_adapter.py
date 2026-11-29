@@ -27,10 +27,13 @@ class OpenAiSttAdapter(SpeechToTextPort):
         audio_bytes: bytes,
         mime_type: str,
         filename: str = "utterance.webm",
+        prompt: str | None = None,
     ) -> TranscriptionResult:
         headers = {"Authorization": f"Bearer {self._api_key}"}
         files = {"file": (filename, audio_bytes, mime_type)}
-        data = {"model": self._model, "response_format": "json"}
+        data: dict[str, str] = {"model": self._model, "response_format": "json"}
+        if prompt and prompt.strip():
+            data["prompt"] = prompt.strip()[:240]
 
         try:
             async with httpx.AsyncClient(timeout=self._timeout) as client:
