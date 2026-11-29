@@ -53,7 +53,11 @@ class StreamAgentTurnUseCase:
     async def execute(self, turn_input: AgentTurnInput) -> AsyncIterator[AgentStreamEvent]:
         yield AgentStreamEvent(
             event="status",
-            data={"phase": "starting", "conversation_id": turn_input.conversation_id},
+            data={
+                "phase": "starting",
+                "message": "Understanding your request…",
+                "conversation_id": turn_input.conversation_id,
+            },
         )
 
         early = self._agent.check_pre_flight(turn_input)
@@ -93,7 +97,7 @@ class StreamAgentTurnUseCase:
         last_finish_reason = "stop"
         assistant_content = ""
 
-        for _step in range(budget.max_steps):
+        for step_index in range(budget.max_steps):
             if time.perf_counter() - started_at >= budget.max_duration_seconds:
                 last_finish_reason = "budget_timeout"
                 break
