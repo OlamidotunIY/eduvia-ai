@@ -396,11 +396,7 @@ class RunAgentTurnUseCase:
                     return (
                         idx,
                         proposal_result,
-                        ToolExecutionSummary(
-                            tool_name=call.name,
-                            status="auto_executed" if auto_executed else "proposed",
-                            execution_id=proposal_id or None,
-                        ),
+                        summary_obj,
                         None,
                         summary_model,
                     )
@@ -413,24 +409,32 @@ class RunAgentTurnUseCase:
                 )
                 result_status = str(tool_result.get("status") or "succeeded")
                 if result_status in ("invalid_arguments", "unavailable"):
-                    return (
-                        idx,
-                        tool_result,
-                        ToolExecutionSummary(tool_name=call.name, status=result_status),
-                        None,
-                        None,
+                    summary_obj = ToolExecutionSummary(
+                        tool_name=call.name,
+                        status=result_status,
+                        execution_id=call.id,
+                        summary=_summarize_tool_outcome(
+                            call.name, result_status, tool_result
+                        ),
                     )
+                    await _emit_summary(summary_obj)
+                    return (idx, tool_result, summary_obj, None, None)
 
                 execution_id = str(tool_result.get("executionId") or call.id)
                 snippet = json.dumps(tool_result, default=str)[:240]
+                summary_obj = ToolExecutionSummary(
+                    tool_name=call.name,
+                    status="succeeded",
+                    execution_id=execution_id,
+                    summary=_summarize_tool_outcome(
+                        call.name, "succeeded", tool_result
+                    ),
+                )
+                await _emit_summary(summary_obj)
                 return (
                     idx,
                     tool_result,
-                    ToolExecutionSummary(
-                        tool_name=call.name,
-                        status="succeeded",
-                        execution_id=execution_id,
-                    ),
+                    summary_obj,
                     Citation(
                         document_id=execution_id,
                         title=f"tool:{call.name}",
@@ -440,21 +444,25 @@ class RunAgentTurnUseCase:
                     None,
                 )
             except AuthorizationError as exc:
-                return (
-                    idx,
-                    {"status": "denied", "error": str(exc)},
-                    ToolExecutionSummary(tool_name=call.name, status="denied"),
-                    None,
-                    None,
+                err_payload = {"status": "denied", "error": str(exc)}
+                summary_obj = ToolExecutionSummary(
+                    tool_name=call.name,
+                    status="denied",
+                    execution_id=call.id,
+                    summary=_summarize_tool_outcome(call.name, "denied", err_payload),
                 )
+                await _emit_summary(summary_obj)
+                return (idx, err_payload, summary_obj, None, None)
             except ExternalServiceError as exc:
-                return (
-                    idx,
-                    {"status": "error", "code": exc.code, "error": str(exc)},
-                    ToolExecutionSummary(tool_name=call.name, status="error"),
-                    None,
-                    None,
+                err_payload = {"status": "error", "code": exc.code, "error": str(exc)}
+                summary_obj = ToolExecutionSummary(
+                    tool_name=call.name,
+                    status="error",
+                    execution_id=call.id,
+                    summary=_summarize_tool_outcome(call.name, "error", err_payload),
                 )
+                await _emit_summary(summary_obj)
+                return (idx, err_payload, summary_obj, None, None)
 
         if pending_specs:
             concurrent_results = await asyncio.gather(
