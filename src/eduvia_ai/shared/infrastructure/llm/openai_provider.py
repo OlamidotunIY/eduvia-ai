@@ -30,6 +30,7 @@ class OpenAIProvider(LangChainChatAdapter):
                     "max_tokens": max_output_tokens,
                     "request_timeout": timeout_seconds,
                     "max_retries": max_retries,
+                    "stream_usage": True,
                 }
             )
 
