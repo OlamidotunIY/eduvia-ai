@@ -1,15 +1,20 @@
-# Eduvia AI — Central Teacher Agent Workflow
+# Eduvia AI — LangGraph Agent Workflow
 
-## 1. Execution Flow (Per Turn)
+## 1. Graph Topology
 
-1. **Authenticate Peer & Teacher Context:** Verify `X-Eduvia-Service-Auth`, HMAC signature, `jti` replay, and NestJS-minted `X-Eduvia-Teacher-Context`.
-2. **Domain Scope & Safety Screening:** Reject non-Eduvia general-purpose requests (`OutOfScopeError` -> polite domain refusal) and prompt-injection attempts before allocating tool budgets.
-3. **Context Hydration (`GET /internal/ai/context`):** Fetch teacher profile, org policy defaults, delegation modes, recent conversation turns, optional rolling summary, and pending action proposals in one batched HTTP/2 call.
-4. **Tool Catalog Filtering (`GET /internal/ai/tools/catalog`):** Present only tools the teacher holds RBAC permissions and AI delegation access for.
-5. **Bounded Agent Loop:**
-   - Default budgets: `max_steps = 6`, `max_tool_calls = 10`, `max_duration_seconds = 25.0`, `max_tokens_per_turn = 12000`.
-   - Read tools execute synchronously via `POST /internal/ai/tools/execute`.
-   - Write tools check delegation policy:
-     - `always_ask` (or high-risk): creates `AIActionProposal` via `POST /internal/ai/actions/propose`, returns `proposal_id` + `human_summary` so UI renders an approval confirmation card.
-     - `pre_authorized` / `restricted_autonomous`: executes with a unique `Idempotency-Key` if within constraints.
-6. **Turn Persistence & Rolling Summarization:** Persist redacted tool telemetry, assistant text, citations, and rolling conversation summary back to NestJS via `POST /internal/ai/conversations/:id/messages`.
+Every turn executes on the same compiled LangGraph `StateGraph` backed by `AsyncRedisSaver`:
+
+1. **`prepare` node:** Validates teacher conversation ownership, runs `ScopeGuard` + `IntentRouter` (blocking prompt injection / out-of-scope prompts and fast-pathing trivial greetings), and concurrently loads NestJS workspace context and Elasticsearch RAG passages.
+2. **`agent` node (`create_agent` ReAct loop):** Executes the `LLM ⇄ Tools` loop with native LangChain 1.5 middleware:
+   - `SummarizationMiddleware` compresses older turns when token thresholds are exceeded.
+   - `ModelRetryMiddleware` + `ModelFallbackMiddleware` cascade across configured providers (`gemini`, `groq`, `openai`) within the org's `max_allowed_tier`.
+   - `ModelCallLimitMiddleware` + `ToolCallLimitMiddleware` enforce step and tool budgets.
+   - `HumanInTheLoopMiddleware` pauses execution with LangGraph `interrupt()` whenever the LLM invokes a write tool.
+   - `ToolGuardMiddleware` + `ToolRetryMiddleware` + `ToolErrorMiddleware` strip forbidden identity keys, validate JSON schemas, suppress duplicate reads, and convert errors to structured `ToolMessage`s.
+3. **`finalize` node:** Records total latency and final turn status before reaching `END`.
+
+## 2. Pure Pause & Resume Human-in-the-Loop (HITL)
+
+1. When the LLM invokes a write tool, `HumanInTheLoopMiddleware` calls LangGraph `interrupt()`, persisting the exact checkpoint in Redis (`thread_id = {org_id}:{conversation_id}`).
+2. `eduvia-ai` returns `interrupted: true` with `interrupts` (or emits an SSE `interrupt` event) to `eduvia-backend`.
+3. Once the teacher approves, edits arguments, or rejects in the UI, `eduvia-backend` calls `POST /v1/agent/turn/resume` (or `/v1/agent/turn/resume/stream`), which resumes the paused checkpoint via `Command(resume=...)`.

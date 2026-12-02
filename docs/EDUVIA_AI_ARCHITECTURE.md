@@ -13,41 +13,24 @@ eduvia-backend (NestJS Public BFF + System of Record)
    │  Signs X-Eduvia-Service-Auth, X-Eduvia-Signature, X-Eduvia-Teacher-Context
    │  Pooled HTTP/2 (TLS/ClusterIP)
    ▼
-eduvia-ai (FastAPI Intelligence & Orchestration)
-   ├─ Central Teacher AI Agent (budgets, scope guard, multi-step loop)
-   ├─ LLM Provider Abstraction (OpenAI + Google Gemini + circuit breaker)
-   ├─ Knowledge Retrieval (Elasticsearch BM25 + dense_vector RAG)
-   ├─ Speech Layer (STT/TTS + streaming voice in Phase 9)
+eduvia-ai (FastAPI + LangGraph 1.2 + LangChain 1.5)
+   ├─ LangGraph Teacher AI Agent (START -> prepare -> agent [LLM <-> Tools] -> finalize -> END)
+   ├─ LangChain 1.5 Middleware Stack (Summarization, ModelFallback, ModelRetry,
+   │    ModelCallLimit, ToolCallLimit, HumanInTheLoop, ToolGuard, ToolRetry, ToolError)
+   ├─ Redis Checkpointer (AsyncRedisSaver — required across dev, test, staging, prod)
+   ├─ Native LangChain Models (ChatGoogleGenerativeAI, ChatGroq, ChatOpenAI)
+   ├─ Hybrid Knowledge RAG (Elasticsearch BM25 + dense_vector)
+   ├─ Speech Layer (Groq/OpenAI STT, OpenAI TTS, Dictation, WebSocket streaming)
+   ├─ Mathematics Engine (SymPy symbolic solver, graph analyzer, HMER recognizer)
    └─ Pooled httpx HTTP/2 Client ──▶ eduvia-backend (/internal/ai/*)
-                                          │
-                                          ├─ Replay & Context Guard
-                                          ├─ Delegation Policy & Approval Gate
-                                          ├─ CQRS CommandBus / QueryBus
-                                          ├─ MySQL (Prisma) + Outbox Wakeup
-                                          └─ Immutable AIAuditLog
 ```
 
-## 2. Strict Boundary Contract
+## 2. AI-Native Graph-First & Capability-Slice Layout
 
-| Responsibility | Owner |
-|---|---|
-| Authentication, user sessions, org membership, RBAC, teacher ownership checks | `eduvia-backend` (NestJS) |
-| AI billing entitlement (`canAccessAiFeatures`) & quota enforcement | `eduvia-backend` (NestJS) |
-| Delegation policies (`always_ask`, `pre_authorized`, `restricted_autonomous`), `AIActionProposal`, `AIActionExecution`, `AIAuditLog` | `eduvia-backend` (NestJS) |
-| Business mutations, CQRS commands/queries, Prisma transactions, Outbox events | `eduvia-backend` (NestJS) |
-| Deterministic analytics calculations (`GetOrgAnalyticsHandler`, mastery metrics) | `eduvia-backend` (NestJS) |
-| Prompt orchestration, intent & scope classification, LLM routing, tool selection | `eduvia-ai` (Python) |
-| Static knowledge indexing, chunking, hybrid RAG retrieval, source citations | `eduvia-ai` (Python) |
-| Speech-to-Text (STT), Text-to-Speech (TTS), streaming voice barge-in | `eduvia-ai` (Python) |
+`eduvia-ai` avoids forced 4-layer Clean Architecture/DDD and organizes code around five AI engineering concerns:
 
-## 3. Module-by-Module Clean Architecture (`eduvia-ai`)
-
-`eduvia-ai` uses **Module-by-Module Clean Architecture (Ports & Adapters)** with one model/class per file:
-
-- `src/eduvia_ai/shared/`: Cross-cutting kernel shared by all modules:
-  - `shared/domain/`: Framework-free errors, shared value objects/models (`ChatMessage`, `ToolCall`, `LLMRequest`, `LLMResponse`, `TeacherContextClaims`), and abstract Ports (`LLMProviderPort`, `EduviaBackendPort`, `ReplayStore`).
-  - `shared/infrastructure/`: `Settings`, `structlog` logging + scrubbing, security (`ServiceAuthManager`, `TeacherContextVerifier`, `RedisReplayStore`), pooled HTTP/2 `NestJsInternalClient`, OpenAI/Gemini adapters + `ResilientLLMRouter`, and `AppContainer` composition root.
-  - `shared/presentation/http/`: Auth dependencies, correlation/exception middleware, `/v1/health`.
-- `src/eduvia_ai/modules/`: Isolated business/AI capability modules, each strictly layered into `domain/`, `application/`, `infrastructure/`, and `presentation/`:
-  - `modules/agent/`: Central Teacher AI Agent (scope policy, turn budgets, `RunAgentTurnUseCase`, prompt builders, `/v1/agent/*`).
-  - Future phases add `modules/knowledge/` (Phase 7 RAG), `modules/voice/` (Phase 9 STT/TTS/streaming), and `modules/evaluation/` (Phase 10 evals).
+- `src/eduvia_ai/agent/` — LangGraph `StateGraph`, Redis checkpointer, nodes (`prepare`, `llm`, `finalize`), LangChain 1.5 middleware stack (`summarization`, `model_routing`, `hitl`, `limits`, `tool_guard`), prompts, policies, streaming, and `AgentRunner`.
+- `src/eduvia_ai/tools/` — Native LangChain `StructuredTool` factory for NestJS `/internal/ai/tools/catalog`, local RAG & Math tools, argument sanitizer, JSON schema validator, and outcome formatters.
+- `src/eduvia_ai/models/` — Native LangChain `BaseChatModel` factory, `config/model_tiers.json` catalog, `ModelChoice` & fallback chain builders, and token pricing.
+- `src/eduvia_ai/rag/`, `voice/`, `math/`, `evals/` — Self-contained capability slices.
+- `src/eduvia_ai/api/`, `integrations/`, `core/` — Thin FastAPI routes (including `/v1/agent/turn/resume`), signed NestJS HTTP/2 client, JWT/HMAC auth, Redis replay store, config, metrics, and OpenTelemetry.
