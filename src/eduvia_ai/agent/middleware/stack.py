@@ -1,3 +1,5 @@
+from typing import Any
+
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.language_models.chat_models import BaseChatModel
 
@@ -16,12 +18,12 @@ def build_agent_middleware_stack(
     summary_model: BaseChatModel,
     fallback_models: list[BaseChatModel],
     tool_specs: list[ToolSpec],
-) -> list[AgentMiddleware]:
+) -> list[AgentMiddleware[Any, Any]]:
     """Assemble the complete ordered LangChain 1.5 middleware stack for a teacher turn."""
     specs_by_name = {spec.name: spec for spec in tool_specs}
     write_specs = [spec for spec in tool_specs if spec.mode == "write"]
 
-    stack: list[AgentMiddleware] = [
+    stack: list[AgentMiddleware[Any, Any]] = [
         build_summarization_middleware(summary_model=summary_model, settings=settings),
         *build_model_resilience_middleware(fallback_models=fallback_models, settings=settings),
         *build_limit_middleware(settings),

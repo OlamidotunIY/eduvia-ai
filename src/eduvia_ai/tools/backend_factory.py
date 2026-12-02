@@ -28,15 +28,11 @@ def parse_raw_tool_specs(
                 raw.get("parametersSchema") or raw.get("parameters_schema") or {}
             ),
             mode="write" if raw.get("mode") == "write" else "read",
-            required_permission=(
-                raw.get("requiredPermission") or raw.get("required_permission")
-            ),
+            required_permission=(raw.get("requiredPermission") or raw.get("required_permission")),
             category=raw.get("category"),
             risk_level=raw.get("riskLevel") or raw.get("risk_level"),
             always_require_approval=bool(
-                raw.get("alwaysRequireApproval")
-                or raw.get("always_require_approval")
-                or False
+                raw.get("alwaysRequireApproval") or raw.get("always_require_approval") or False
             ),
         )
         if not include_write and spec.mode != "read":
@@ -64,7 +60,8 @@ def _json_type_to_python(prop: dict[str, Any]) -> Any:
 
 def _build_args_model(spec: ToolSpec) -> type[BaseModel]:
     schema = spec.parameters_schema or {}
-    props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+    raw_props = schema.get("properties")
+    props: dict[str, Any] = raw_props if isinstance(raw_props, dict) else {}
     required = set(schema.get("required") or [])
     fields: dict[str, Any] = {}
     for prop_name, prop_def in props.items():

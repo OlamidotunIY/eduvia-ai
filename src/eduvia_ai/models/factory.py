@@ -17,11 +17,14 @@ class ModelFactory:
 
     def configured_providers(self) -> set[str]:
         providers: set[str] = set()
-        if self._settings.gemini_api_key and self._settings.gemini_api_key.get_secret_value().strip():
+        gemini_key = self._settings.gemini_api_key
+        if gemini_key and gemini_key.get_secret_value().strip():
             providers.add("gemini")
-        if self._settings.groq_api_key and self._settings.groq_api_key.get_secret_value().strip():
+        groq_key = self._settings.groq_api_key
+        if groq_key and groq_key.get_secret_value().strip():
             providers.add("groq")
-        if self._settings.openai_api_key and self._settings.openai_api_key.get_secret_value().strip():
+        openai_key = self._settings.openai_api_key
+        if openai_key and openai_key.get_secret_value().strip():
             providers.add("openai")
         return providers
 
@@ -53,7 +56,7 @@ class ModelFactory:
                 raise ProviderUnavailableError("GROQ_API_KEY is not configured.")
             return ChatGroq(
                 model=spec.id,
-                api_key=self._settings.groq_api_key.get_secret_value(),
+                api_key=self._settings.groq_api_key,
                 temperature=0.2,
                 max_tokens=max_tokens,
                 timeout=self._settings.groq_timeout_seconds,
@@ -65,9 +68,9 @@ class ModelFactory:
                 raise ProviderUnavailableError("OPENAI_API_KEY is not configured.")
             return ChatOpenAI(
                 model=spec.id,
-                api_key=self._settings.openai_api_key.get_secret_value(),
+                api_key=self._settings.openai_api_key,
                 temperature=0.2,
-                max_tokens=max_tokens,
+                max_completion_tokens=max_tokens,
                 timeout=self._settings.openai_timeout_seconds,
                 max_retries=0,  # Retries handled centrally by ModelRetryMiddleware
             )

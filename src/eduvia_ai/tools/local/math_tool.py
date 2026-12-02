@@ -7,7 +7,9 @@ from pydantic import BaseModel, Field
 
 
 class _SolveMathArgs(BaseModel):
-    expression: str = Field(min_length=1, description="Mathematical expression or equation to solve.")
+    expression: str = Field(
+        min_length=1, description="Mathematical expression or equation to solve."
+    )
     variable: str = Field(default="x", description="Target variable to solve for.")
 
 

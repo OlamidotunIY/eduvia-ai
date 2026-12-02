@@ -86,7 +86,9 @@ def extract_interrupt_summaries(
             spec = specs.get(tool_name)
             summaries.append(
                 InterruptSummary(
-                    interrupt_id=f"{interrupt_id}:{req_idx}" if len(action_requests) > 1 else interrupt_id,
+                    interrupt_id=f"{interrupt_id}:{req_idx}"
+                    if len(action_requests) > 1
+                    else interrupt_id,
                     tool_name=tool_name,
                     arguments=args,
                     human_summary=build_approval_summary(tool_name, args),

@@ -15,15 +15,15 @@ def build_context_messages(
     rag_context_text: str | None = None,
 ) -> list[SystemMessage]:
     """Construct bounded LangChain SystemMessage blocks for an Eduvia teacher turn."""
-    ctx_data = workspace_context or {}
-    teacher_info = ctx_data.get("teacher") if isinstance(ctx_data.get("teacher"), dict) else {}
-    org_info = ctx_data.get("organization") if isinstance(ctx_data.get("organization"), dict) else {}
-    prefs = ctx_data.get("preferences") if isinstance(ctx_data.get("preferences"), dict) else {}
-    workspace = (
-        ctx_data.get("workspaceSummary")
-        if isinstance(ctx_data.get("workspaceSummary"), dict)
-        else {}
-    )
+    ctx_data: dict[str, Any] = workspace_context or {}
+    raw_teacher = ctx_data.get("teacher")
+    teacher_info: dict[str, Any] = raw_teacher if isinstance(raw_teacher, dict) else {}
+    raw_org = ctx_data.get("organization")
+    org_info: dict[str, Any] = raw_org if isinstance(raw_org, dict) else {}
+    raw_prefs = ctx_data.get("preferences")
+    prefs: dict[str, Any] = raw_prefs if isinstance(raw_prefs, dict) else {}
+    raw_workspace = ctx_data.get("workspaceSummary")
+    workspace: dict[str, Any] = raw_workspace if isinstance(raw_workspace, dict) else {}
 
     context_parts = [
         f"org_id={teacher_context.org_id}",
@@ -50,7 +50,11 @@ def build_context_messages(
 
     subjects = workspace.get("subjects") or []
     if isinstance(subjects, list) and subjects:
-        names = ", ".join(str(item.get("name")) for item in subjects[:15] if isinstance(item, dict) and item.get("name"))
+        names = ", ".join(
+            str(item.get("name"))
+            for item in subjects[:15]
+            if isinstance(item, dict) and item.get("name")
+        )
         if names:
             messages.append(SystemMessage(content=f"Organization active subjects: {names}."))
 

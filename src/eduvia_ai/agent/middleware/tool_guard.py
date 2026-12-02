@@ -1,6 +1,6 @@
 import json
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, cast
 
 from langchain.agents.middleware import (
     AgentMiddleware,
@@ -8,7 +8,7 @@ from langchain.agents.middleware import (
     ToolErrorMiddleware,
     ToolRetryMiddleware,
 )
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import ToolCall, ToolMessage
 from langgraph.types import Command
 
 from eduvia_ai.core.errors import AuthorizationError, ExternalServiceError
@@ -75,11 +75,11 @@ class ToolGuardMiddleware(AgentMiddleware):
                     )
                 self._seen_read_signatures.add(sig)
 
-        updated_call = {**tool_call, "args": sanitized}
+        updated_call = cast(ToolCall, {**tool_call, "args": sanitized})
         return await handler(request.override(tool_call=updated_call))
 
 
-def _format_tool_error(exc: Exception) -> str:
+def _format_tool_error(exc: Exception, _request: ToolCallRequest) -> str:
     if isinstance(exc, AuthorizationError):
         return json.dumps({"status": "denied", "error": exc.message})
     if isinstance(exc, ExternalServiceError):
@@ -90,7 +90,7 @@ def _format_tool_error(exc: Exception) -> str:
 def build_tool_guard_middleware(
     *,
     specs_by_name: dict[str, ToolSpec],
-) -> list[AgentMiddleware]:
+) -> list[AgentMiddleware[Any, Any]]:
     """Compose Eduvia's ToolGuardMiddleware with LangChain ToolRetry & ToolError middleware."""
     return [
         ToolGuardMiddleware(specs_by_name=specs_by_name),

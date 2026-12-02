@@ -66,7 +66,12 @@ def test_parse_raw_tool_specs() -> None:
     specs = parse_raw_tool_specs(
         [
             {"name": "get_my_classrooms", "description": "List classrooms", "mode": "read"},
-            {"name": "schedule_lesson", "description": "Schedule", "mode": "write", "alwaysRequireApproval": True},
+            {
+                "name": "schedule_lesson",
+                "description": "Schedule",
+                "mode": "write",
+                "alwaysRequireApproval": True,
+            },
         ]
     )
     assert len(specs) == 2

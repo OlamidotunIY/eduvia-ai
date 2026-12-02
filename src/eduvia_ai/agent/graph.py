@@ -34,7 +34,7 @@ def build_eduvia_agent_graph(
 ) -> Any:
     """Compile the Eduvia Teacher AI LangGraph StateGraph with Redis checkpointing."""
     intent_router = IntentRouter(ScopeGuard())
-    builder = StateGraph(EduviaAgentState)
+    builder: Any = StateGraph(EduviaAgentState)
 
     builder.add_node(
         "prepare",

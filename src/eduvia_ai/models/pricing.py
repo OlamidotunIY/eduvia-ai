@@ -38,10 +38,9 @@ def extract_message_usage(
 
     cost_usd = 0.0
     if spec is not None:
-        cost_usd = (
-            (input_tokens / 1_000_000) * spec.input_cost_per_1m
-            + (output_tokens / 1_000_000) * spec.output_cost_per_1m
-        )
+        cost_usd = (input_tokens / 1_000_000) * spec.input_cost_per_1m + (
+            output_tokens / 1_000_000
+        ) * spec.output_cost_per_1m
 
     return (
         TokenUsage(

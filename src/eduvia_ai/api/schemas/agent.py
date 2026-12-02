@@ -19,15 +19,20 @@ class ToolExecutionSummaryDto(BaseModel):
     summary: str = ""
 
 
+DecisionType = Literal["approve", "edit", "reject"]
+
+
+def _default_decisions() -> list[DecisionType]:
+    return ["approve", "edit", "reject"]
+
+
 class InterruptSummaryDto(BaseModel):
     interrupt_id: str
     tool_name: str
     arguments: dict[str, Any] = Field(default_factory=dict)
     human_summary: str
     risk_level: str | None = None
-    allowed_decisions: list[Literal["approve", "edit", "reject"]] = Field(
-        default_factory=lambda: ["approve", "edit", "reject"]
-    )
+    allowed_decisions: list[DecisionType] = Field(default_factory=_default_decisions)
 
 
 class UsageSummaryDto(BaseModel):

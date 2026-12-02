@@ -93,9 +93,7 @@ class MetricsCollector:
             sorted_lat = sorted(self._latencies_ms)
             p50 = sorted_lat[len(sorted_lat) // 2] if sorted_lat else 0.0
             p95_idx = (
-                min(len(sorted_lat) - 1, ceil(len(sorted_lat) * 0.95) - 1)
-                if sorted_lat
-                else 0
+                min(len(sorted_lat) - 1, ceil(len(sorted_lat) * 0.95) - 1) if sorted_lat else 0
             )
             p95 = sorted_lat[p95_idx] if sorted_lat else 0.0
             return {

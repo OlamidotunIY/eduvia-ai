@@ -1,3 +1,5 @@
+from typing import Any
+
 from langchain.agents.middleware import (
     AgentMiddleware,
     ModelCallLimitMiddleware,
@@ -7,7 +9,7 @@ from langchain.agents.middleware import (
 from eduvia_ai.core.config import Settings
 
 
-def build_limit_middleware(settings: Settings) -> list[AgentMiddleware]:
+def build_limit_middleware(settings: Settings) -> list[AgentMiddleware[Any, Any]]:
     """Build LangChain model-call and tool-call limit middleware from Settings."""
     return [
         ModelCallLimitMiddleware(

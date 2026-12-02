@@ -25,7 +25,7 @@ class ScriptedChatModel(BaseChatModel):
         *,
         tool_choice: str | None = None,
         **kwargs: Any,
-    ) -> Runnable[Any, BaseMessage]:
+    ) -> Runnable[Any, AIMessage]:
         _ = (tools, tool_choice, kwargs)
         return self
 

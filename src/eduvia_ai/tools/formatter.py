@@ -64,8 +64,8 @@ def summarize_tool_outcome(
 
     data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
     if isinstance(data, dict):
-        if isinstance(data.get("summary"), str) and data["summary"].strip():
-            return data["summary"].strip()[:180]
+        if isinstance(data.get("summary"), str) and str(data["summary"]).strip():
+            return str(data["summary"]).strip()[:180]
         for list_key in (
             "items",
             "classrooms",

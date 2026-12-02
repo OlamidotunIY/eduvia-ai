@@ -76,10 +76,7 @@ class AgentRunner:
         raw_interrupts: Any = None,
         permitted_tools: list[dict[str, Any]] | None = None,
     ) -> AgentTurnResult:
-        specs = {
-            s.name: s
-            for s in parse_raw_tool_specs(permitted_tools or [], include_write=True)
-        }
+        specs = {s.name: s for s in parse_raw_tool_specs(permitted_tools or [], include_write=True)}
         interrupts = extract_interrupt_summaries(raw_interrupts, specs_by_name=specs)
         interrupted = bool(interrupts)
         messages = list(raw_state.get("messages") or [])
@@ -107,7 +104,9 @@ class AgentRunner:
             ),
             provider=raw_state.get("provider"),
             model=raw_state.get("model"),
-            finish_reason="interrupted" if interrupted else str(raw_state.get("finish_reason") or "stop"),
+            finish_reason="interrupted"
+            if interrupted
+            else str(raw_state.get("finish_reason") or "stop"),
             out_of_scope=bool(raw_state.get("out_of_scope", False)),
             summary_update=raw_state.get("summary_update"),
             latency_ms=int(raw_state.get("latency_ms") or 0),
@@ -214,7 +213,8 @@ class AgentRunner:
         deps = AgentTurnDependencies(
             teacher_context=resume_input.teacher_context,
             raw_teacher_context_token=resume_input.raw_teacher_context_token,
-            correlation_id=resume_input.correlation_id or resume_input.teacher_context.correlation_id,
+            correlation_id=resume_input.correlation_id
+            or resume_input.teacher_context.correlation_id,
             max_allowed_tier=resume_input.max_allowed_tier,
             permitted_tools=resume_input.permitted_tools,
             metadata=resume_input.metadata,
@@ -238,14 +238,17 @@ class AgentRunner:
             permitted_tools=resume_input.permitted_tools,
         )
 
-    async def stream_resume(self, resume_input: AgentResumeInput) -> AsyncIterator[AgentStreamEvent]:
+    async def stream_resume(
+        self, resume_input: AgentResumeInput
+    ) -> AsyncIterator[AgentStreamEvent]:
         if resume_input.conversation_id != resume_input.teacher_context.conversation_id:
             raise AuthorizationError("Conversation ID does not match delegated teacher context.")
 
         deps = AgentTurnDependencies(
             teacher_context=resume_input.teacher_context,
             raw_teacher_context_token=resume_input.raw_teacher_context_token,
-            correlation_id=resume_input.correlation_id or resume_input.teacher_context.correlation_id,
+            correlation_id=resume_input.correlation_id
+            or resume_input.teacher_context.correlation_id,
             max_allowed_tier=resume_input.max_allowed_tier,
             permitted_tools=resume_input.permitted_tools,
             metadata=resume_input.metadata,

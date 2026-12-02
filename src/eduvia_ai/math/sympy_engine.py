@@ -74,7 +74,9 @@ class SymPySolver:
 
         expr = parse_math_expression(raw, var)
         original_latex = sp.latex(expr)
-        steps, final_latex = self._apply_operation(expr, var, request.variable, request.operation, original_latex)
+        steps, final_latex = self._apply_operation(
+            expr, var, request.variable, request.operation, original_latex
+        )
 
         if request.display_mode == "answer_only":
             steps = []
@@ -91,35 +93,65 @@ class SymPySolver:
     ) -> tuple[list[MathStep], str]:
         if operation == "simplify":
             res = sp.simplify(expr)
-            return [MathStep(step_number=1, expression_latex=sp.latex(res), rule_applied="algebraic_simplification")], sp.latex(res)
+            return [
+                MathStep(
+                    step_number=1,
+                    expression_latex=sp.latex(res),
+                    rule_applied="algebraic_simplification",
+                )
+            ], sp.latex(res)
         if operation == "factor":
             res = sp.factor(expr)
-            return [MathStep(step_number=1, expression_latex=sp.latex(res), rule_applied="factorization")], sp.latex(res)
+            return [
+                MathStep(
+                    step_number=1, expression_latex=sp.latex(res), rule_applied="factorization"
+                )
+            ], sp.latex(res)
         if operation == "expand":
             res = sp.expand(expr)
-            return [MathStep(step_number=1, expression_latex=sp.latex(res), rule_applied="expansion")], sp.latex(res)
+            return [
+                MathStep(step_number=1, expression_latex=sp.latex(res), rule_applied="expansion")
+            ], sp.latex(res)
         if operation == "differentiate":
             deriv = sp.diff(expr, var)
             return [
-                MathStep(step_number=1, expression_latex=f"\\frac{{d}}{{d{var_name}}}({original_latex})", rule_applied="differentiation"),
-                MathStep(step_number=2, expression_latex=sp.latex(deriv), rule_applied="derivative_result"),
+                MathStep(
+                    step_number=1,
+                    expression_latex=f"\\frac{{d}}{{d{var_name}}}({original_latex})",
+                    rule_applied="differentiation",
+                ),
+                MathStep(
+                    step_number=2,
+                    expression_latex=sp.latex(deriv),
+                    rule_applied="derivative_result",
+                ),
             ], sp.latex(deriv)
         if operation == "integrate":
             integral = sp.integrate(expr, var)
             final = f"{sp.latex(integral)} + C"
             return [
-                MathStep(step_number=1, expression_latex=f"\\int ({original_latex})\\,d{var_name}", rule_applied="integration"),
+                MathStep(
+                    step_number=1,
+                    expression_latex=f"\\int ({original_latex})\\,d{var_name}",
+                    rule_applied="integration",
+                ),
                 MathStep(step_number=2, expression_latex=final, rule_applied="antiderivative"),
             ], final
 
         solutions = sp.solve(expr, var)
         final = self._format_solutions(var_name, solutions)
-        return [MathStep(step_number=1, expression_latex=final, rule_applied="solve_for_variable")], final
+        return [
+            MathStep(step_number=1, expression_latex=final, rule_applied="solve_for_variable")
+        ], final
 
     def _solve_equation(self, raw: str, var: Any, display_mode: str) -> MathSolveResult:
         parts = raw.split("=")
         if len(parts) != 2:
-            raise EduviaAiError("Equation must contain exactly one '=' sign.", code="INVALID_MATH_EXPRESSION", status_code=400)
+            raise EduviaAiError(
+                "Equation must contain exactly one '=' sign.",
+                code="INVALID_MATH_EXPRESSION",
+                status_code=400,
+            )
         lhs = parse_math_expression(parts[0], var)
         rhs = parse_math_expression(parts[1], var)
         rearranged = sp.simplify(lhs - rhs)
@@ -127,11 +159,29 @@ class SymPySolver:
 
         steps: list[MathStep] = []
         if display_mode != "answer_only":
-            steps.append(MathStep(step_number=1, expression_latex=f"{sp.latex(rearranged)} = 0", rule_applied="collect_terms_to_left"))
+            steps.append(
+                MathStep(
+                    step_number=1,
+                    expression_latex=f"{sp.latex(rearranged)} = 0",
+                    rule_applied="collect_terms_to_left",
+                )
+            )
             factored = sp.factor(rearranged)
             if factored != rearranged:
-                steps.append(MathStep(step_number=2, expression_latex=f"{sp.latex(factored)} = 0", rule_applied="factor_expression"))
-            steps.append(MathStep(step_number=len(steps) + 1, expression_latex=final_latex, rule_applied="solve_roots"))
+                steps.append(
+                    MathStep(
+                        step_number=2,
+                        expression_latex=f"{sp.latex(factored)} = 0",
+                        rule_applied="factor_expression",
+                    )
+                )
+            steps.append(
+                MathStep(
+                    step_number=len(steps) + 1,
+                    expression_latex=final_latex,
+                    rule_applied="solve_roots",
+                )
+            )
 
         return MathSolveResult(
             original_latex=f"{sp.latex(lhs)} = {sp.latex(rhs)}",
@@ -145,9 +195,17 @@ class SymPySolver:
         try:
             values = [float(t) for t in tokens]
         except ValueError as exc:
-            raise EduviaAiError("Statistics input must be a list of numbers.", code="INVALID_STATS_INPUT", status_code=400) from exc
+            raise EduviaAiError(
+                "Statistics input must be a list of numbers.",
+                code="INVALID_STATS_INPUT",
+                status_code=400,
+            ) from exc
         if not values:
-            raise EduviaAiError("At least one number is required for statistics.", code="INVALID_STATS_INPUT", status_code=400)
+            raise EduviaAiError(
+                "At least one number is required for statistics.",
+                code="INVALID_STATS_INPUT",
+                status_code=400,
+            )
         summary = (
             f"\\mu={round(mean(values), 4)},\\; \\text{{median}}={round(median(values), 4)},\\; "
             f"\\sigma^2={round(pvariance(values), 4)},\\; \\sigma={round(pstdev(values), 4)}"
@@ -156,7 +214,9 @@ class SymPySolver:
             original_latex=", ".join(tokens),
             final_answer_latex=summary,
             steps=[
-                MathStep(step_number=1, expression_latex=f"n = {len(values)}", rule_applied="count"),
+                MathStep(
+                    step_number=1, expression_latex=f"n = {len(values)}", rule_applied="count"
+                ),
                 MathStep(step_number=2, expression_latex=summary, rule_applied="descriptive_stats"),
             ],
             operation="stats",

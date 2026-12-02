@@ -65,7 +65,9 @@ def test_math_solver_graph_and_hmer() -> None:
 @pytest.mark.asyncio
 async def test_voice_dictation_and_tts() -> None:
     validator = VoiceAudioValidator()
-    assert validator.validate(audio_bytes=b"1234", mime_type="audio/webm;codecs=opus") == "audio/webm"
+    assert (
+        validator.validate(audio_bytes=b"1234", mime_type="audio/webm;codecs=opus") == "audio/webm"
+    )
 
     dictate = DictateService(stt_provider=MockStt())
     res = await dictate.execute(

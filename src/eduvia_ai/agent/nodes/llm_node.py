@@ -30,7 +30,14 @@ def _extract_turn_telemetry(
     new_messages: list[Any],
     catalog: ModelCatalog | None,
     metadata: dict[str, Any],
-) -> tuple[TokenUsage, str | None, str | None, list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+) -> tuple[
+    TokenUsage,
+    str | None,
+    str | None,
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+]:
     usage = TokenUsage()
     last_provider: str | None = None
     last_model: str | None = None
@@ -164,14 +171,17 @@ def make_agent_loop_node(
 
         # LangChain 1.5 create_agent compiles a LangGraph StateGraph (model <-> tools)
         # with all built-in middleware (Summarization, Fallback, Retry, Limits, HITL, ToolError).
-        compiled_agent = create_agent(
+        compiled_agent: Any = create_agent(
             model=primary_model,
             tools=all_tools,
             middleware=middleware_stack,
         )
 
         prior_count = len(state.get("messages") or [])
-        result = await compiled_agent.ainvoke({"messages": state.get("messages", [])}, config=config)
+        result = await compiled_agent.ainvoke(
+            {"messages": state.get("messages", [])},
+            config=config,
+        )
         result_messages = list(result.get("messages") or [])
         new_messages = result_messages[prior_count:]
 
