@@ -156,7 +156,7 @@ async def test_read_tool_loop_and_pure_hitl_pause_resume(
         },
     ]
 
-    # Step 1: Turn runs read tool automatically, then PAUSES at write tool via HumanInTheLoopMiddleware
+    # Step 1: Read tool runs automatically, then write tool PAUSES via HumanInTheLoopMiddleware
     paused = await runner.run_turn(
         AgentTurnInput(
             conversation_id=conv_id,

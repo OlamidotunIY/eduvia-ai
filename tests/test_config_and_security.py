@@ -9,7 +9,7 @@ from eduvia_ai.integrations.teacher_context import TeacherContextVerifier
 
 def test_production_rejects_default_secrets() -> None:
     with pytest.raises(ValidationError):
-        Settings(app_env="production")
+        Settings(_env_file=None, app_env="production")
 
 
 def test_production_accepts_strong_secrets_and_real_key() -> None:

@@ -8,7 +8,7 @@ class KnowledgeInjectionGuard:
     """Wraps retrieved chunks as untrusted data and neutralizes directive overrides."""
 
     _INJECTION_LINE_PATTERNS = (
-        re.compile(r"ignore (all |previous )?instructions", re.IGNORECASE),
+        re.compile(r"ignore (all )?(previous |prior )?instructions", re.IGNORECASE),
         re.compile(r"system prompt override", re.IGNORECASE),
         re.compile(r"you are now ", re.IGNORECASE),
         re.compile(r"</?knowledge_source", re.IGNORECASE),

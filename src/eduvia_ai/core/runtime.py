@@ -42,7 +42,7 @@ from eduvia_ai.voice import (
 
 @dataclass
 class AppRuntime:
-    """Slim runtime container holding live singletons, Redis checkpointer, and compiled LangGraph."""
+    """Slim runtime container holding live clients, Redis checkpointer, and compiled LangGraph."""
 
     settings: Settings
     service_auth: ServiceAuthManager
@@ -176,8 +176,8 @@ class AppRuntime:
 
     async def aclose(self) -> None:
         await self.nestjs_client.aclose()
-        if hasattr(self.checkpointer, "__aexit__"):
-            await self.checkpointer.__aexit__(None, None, None)
+        if hasattr(self.checkpointer, "aclose"):
+            await self.checkpointer.aclose()
         if self.redis_client is not None:
             await self.redis_client.aclose()
         if self.elasticsearch_client is not None:

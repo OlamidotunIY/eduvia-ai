@@ -13,7 +13,7 @@ async def _main() -> int:
     try:
         report = await run_eval_suite(settings=settings, checkpointer=checkpointer)
     finally:
-        await checkpointer.__aexit__(None, None, None)
+        await checkpointer.aclose()
 
     print(json.dumps(report.model_dump(), indent=2))
     return 0 if report.passed_thresholds else 1

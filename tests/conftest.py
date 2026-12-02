@@ -37,7 +37,7 @@ async def redis_checkpointer(test_settings: Settings):
     try:
         yield saver
     finally:
-        await saver.__aexit__(None, None, None)
+        await saver.aclose()
 
 
 @pytest.fixture
