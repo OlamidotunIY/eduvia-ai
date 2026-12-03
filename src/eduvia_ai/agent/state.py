@@ -17,12 +17,15 @@ class AgentTurnInput(BaseModel):
     conversation_id: str = Field(min_length=1)
     message: str = Field(min_length=1, max_length=8000)
     input_mode: Literal["text", "voice"] = "text"
+    effort: ModelTier = "medium"
     teacher_context: TeacherContextClaims
     raw_teacher_context_token: str | None = None
     correlation_id: str | None = None
     max_allowed_tier: ModelTier = "high"
     preloaded_context: dict[str, Any] | None = None
     permitted_tools: list[dict[str, Any]] | None = None
+    contexts: list[dict[str, Any]] = Field(default_factory=list)
+    attachments: list[dict[str, Any]] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -73,8 +76,11 @@ class AgentTurnDependencies:
     raw_teacher_context_token: str | None
     correlation_id: str | None
     max_allowed_tier: ModelTier
+    effort: ModelTier = "medium"
     preloaded_context: dict[str, Any] | None = None
     permitted_tools: list[dict[str, Any]] | None = None
+    contexts: list[dict[str, Any]] = field(default_factory=list)
+    attachments: list[dict[str, Any]] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
@@ -94,6 +100,8 @@ class EduviaAgentState(TypedDict, total=False):
     model: str | None
     input_tokens: int
     output_tokens: int
+    reasoning_tokens: int
+    context_limit: int
     estimated_cost_usd: float
     summary_update: str | None
     started_at: float

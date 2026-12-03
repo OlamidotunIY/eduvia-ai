@@ -38,7 +38,9 @@ class InterruptSummaryDto(BaseModel):
 class UsageSummaryDto(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
+    reasoning_tokens: int = 0
     total_tokens: int = 0
+    context_limit: int = 128000
     estimated_cost_usd: float = 0.0
     latency_ms: int = 0
 
@@ -47,10 +49,13 @@ class AgentTurnRequest(BaseModel):
     conversation_id: str = Field(min_length=1)
     message: str = Field(min_length=1, max_length=8000)
     input_mode: Literal["text", "voice"] = "text"
+    effort: ModelTier = "medium"
     correlation_id: str | None = None
     max_allowed_tier: ModelTier = "high"
     preloaded_context: dict[str, Any] | None = None
     permitted_tools: list[dict[str, Any]] | None = None
+    contexts: list[dict[str, Any]] = Field(default_factory=list)
+    attachments: list[dict[str, Any]] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 

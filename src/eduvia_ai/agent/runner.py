@@ -86,6 +86,8 @@ class AgentRunner:
 
         in_tokens = int(raw_state.get("input_tokens") or 0)
         out_tokens = int(raw_state.get("output_tokens") or 0)
+        reasoning_tokens = int(raw_state.get("reasoning_tokens") or 0)
+        context_limit = int(raw_state.get("context_limit") or 128000)
         return AgentTurnResult(
             conversation_id=conversation_id,
             assistant_message=assistant_text,
@@ -99,7 +101,9 @@ class AgentRunner:
             usage=TokenUsage(
                 input_tokens=in_tokens,
                 output_tokens=out_tokens,
+                reasoning_tokens=reasoning_tokens,
                 total_tokens=in_tokens + out_tokens,
+                context_limit=context_limit,
                 estimated_cost_usd=float(raw_state.get("estimated_cost_usd") or 0.0),
             ),
             provider=raw_state.get("provider"),
@@ -141,8 +145,11 @@ class AgentRunner:
             raw_teacher_context_token=turn_input.raw_teacher_context_token,
             correlation_id=turn_input.correlation_id or turn_input.teacher_context.correlation_id,
             max_allowed_tier=turn_input.max_allowed_tier,
+            effort=turn_input.effort,
             preloaded_context=turn_input.preloaded_context,
             permitted_tools=turn_input.permitted_tools,
+            contexts=turn_input.contexts,
+            attachments=turn_input.attachments,
             metadata=turn_input.metadata,
         )
         config = self._build_config(
@@ -172,8 +179,11 @@ class AgentRunner:
             raw_teacher_context_token=turn_input.raw_teacher_context_token,
             correlation_id=turn_input.correlation_id or turn_input.teacher_context.correlation_id,
             max_allowed_tier=turn_input.max_allowed_tier,
+            effort=turn_input.effort,
             preloaded_context=turn_input.preloaded_context,
             permitted_tools=turn_input.permitted_tools,
+            contexts=turn_input.contexts,
+            attachments=turn_input.attachments,
             metadata=turn_input.metadata,
         )
         config = self._build_config(

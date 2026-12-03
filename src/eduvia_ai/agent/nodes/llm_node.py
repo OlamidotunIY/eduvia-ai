@@ -148,7 +148,7 @@ def make_agent_loop_node(
             primary_model, fallback_models = build_fallback_models(
                 catalog=model_catalog,
                 factory=model_factory,
-                requested_tier="medium",
+                requested_tier=deps.effort,
                 max_allowed_tier=deps.max_allowed_tier,
                 preferred_provider=settings.default_llm_provider,
                 require_tools=bool(all_tools),
@@ -203,6 +203,8 @@ def make_agent_loop_node(
             "model": model,
             "input_tokens": usage.input_tokens,
             "output_tokens": usage.output_tokens,
+            "reasoning_tokens": usage.reasoning_tokens,
+            "context_limit": usage.context_limit,
             "estimated_cost_usd": usage.estimated_cost_usd,
             "finish_reason": "stop",
         }

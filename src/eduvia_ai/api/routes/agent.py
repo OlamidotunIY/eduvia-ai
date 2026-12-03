@@ -37,7 +37,9 @@ def _to_response(result: AgentTurnResult) -> AgentTurnResponse:
         usage=UsageSummaryDto(
             input_tokens=result.usage.input_tokens,
             output_tokens=result.usage.output_tokens,
+            reasoning_tokens=result.usage.reasoning_tokens,
             total_tokens=result.usage.total_tokens,
+            context_limit=result.usage.context_limit,
             estimated_cost_usd=result.usage.estimated_cost_usd,
             latency_ms=result.latency_ms,
         ),
@@ -71,12 +73,15 @@ async def run_agent_turn(
             conversation_id=payload.conversation_id,
             message=payload.message,
             input_mode=payload.input_mode,
+            effort=payload.effort,
             teacher_context=teacher_ctx,
             raw_teacher_context_token=request.headers.get("X-Eduvia-Teacher-Context"),
             correlation_id=payload.correlation_id or get_correlation_id(),
             max_allowed_tier=payload.max_allowed_tier,
             preloaded_context=payload.preloaded_context,
             permitted_tools=payload.permitted_tools,
+            contexts=payload.contexts,
+            attachments=payload.attachments,
             metadata=payload.metadata,
         )
     )
@@ -103,12 +108,15 @@ async def stream_agent_turn(
         conversation_id=payload.conversation_id,
         message=payload.message,
         input_mode=payload.input_mode,
+        effort=payload.effort,
         teacher_context=teacher_ctx,
         raw_teacher_context_token=request.headers.get("X-Eduvia-Teacher-Context"),
         correlation_id=payload.correlation_id or get_correlation_id(),
         max_allowed_tier=payload.max_allowed_tier,
         preloaded_context=payload.preloaded_context,
         permitted_tools=payload.permitted_tools,
+        contexts=payload.contexts,
+        attachments=payload.attachments,
         metadata=payload.metadata,
     )
 

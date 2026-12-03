@@ -118,6 +118,8 @@ def make_prepare_node(
             input_mode=state.get("input_mode", "text"),
             workspace_context=workspace_context,
             metadata=deps.metadata,
+            contexts=deps.contexts,
+            attachments=deps.attachments,
             rag_context_text=rag_text,
         )
 
