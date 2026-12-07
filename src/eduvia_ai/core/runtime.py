@@ -87,9 +87,13 @@ class AppRuntime:
         teacher_verifier = TeacherContextVerifier(settings)
         nestjs_client = NestJsInternalClient(settings=settings, auth_manager=service_auth)
 
+        # In development/test mode, strictly restrict to free models even for subscribed orgs.
+        effective_allow_paid_models = (
+            settings.allow_paid_models and settings.is_production_like
+        )
         model_catalog = ModelCatalog.from_file(
             settings.model_registry_path,
-            allow_paid_models=settings.allow_paid_models,
+            allow_paid_models=effective_allow_paid_models,
         )
         model_factory = ModelFactory(settings)
 
