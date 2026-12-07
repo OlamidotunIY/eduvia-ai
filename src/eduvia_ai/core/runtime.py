@@ -31,6 +31,7 @@ from eduvia_ai.rag import (
 from eduvia_ai.tools.local import build_knowledge_search_tool, build_math_tools
 from eduvia_ai.voice import (
     DictateService,
+    LlmTranscriptRefiner,
     SpeechToTextProtocol,
     TextToSpeechProtocol,
     VoiceStreamSession,
@@ -142,7 +143,14 @@ class AppRuntime:
             tts_provider=tts_provider,
             agent_runner=agent_runner,
         )
-        dictate = DictateService(stt_provider=stt_provider)
+        transcript_refiner = LlmTranscriptRefiner(
+            model_catalog=model_catalog,
+            model_factory=model_factory,
+        )
+        dictate = DictateService(
+            stt_provider=stt_provider,
+            transcript_refiner=transcript_refiner,
+        )
         metrics = MetricsCollector()
 
         return cls(

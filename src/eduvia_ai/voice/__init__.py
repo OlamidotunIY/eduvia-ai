@@ -1,4 +1,5 @@
 from eduvia_ai.voice.dictate_service import DictateResult, DictateService
+from eduvia_ai.voice.refiner import LlmTranscriptRefiner, TranscriptRefinerProtocol
 from eduvia_ai.voice.schemas import (
     SpeechSynthesisResult,
     TranscriptionResult,
@@ -27,6 +28,7 @@ __all__ = [
     "DictateResult",
     "DictateService",
     "GroqWhisperStt",
+    "LlmTranscriptRefiner",
     "MockStt",
     "OpenAiTts",
     "OpenAiWhisperStt",
@@ -34,6 +36,7 @@ __all__ = [
     "SpeechSynthesisResult",
     "SpeechToTextProtocol",
     "TextToSpeechProtocol",
+    "TranscriptRefinerProtocol",
     "TranscriptionResult",
     "VoiceAudioValidator",
     "VoiceStreamEvent",

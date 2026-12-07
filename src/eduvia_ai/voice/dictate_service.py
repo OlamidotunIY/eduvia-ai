@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from eduvia_ai.models.catalog import ModelTier
+from eduvia_ai.voice.refiner import TranscriptRefinerProtocol
 from eduvia_ai.voice.stt import SpeechToTextProtocol
 from eduvia_ai.voice.validator import VoiceAudioValidator
 
@@ -69,10 +70,12 @@ class DictateService:
         self,
         *,
         stt_provider: SpeechToTextProtocol,
+        transcript_refiner: TranscriptRefinerProtocol | None = None,
         validator: VoiceAudioValidator | None = None,
         session_ttl_seconds: float = 300.0,
     ) -> None:
         self._stt = stt_provider
+        self._refiner = transcript_refiner
         self._validator = validator or VoiceAudioValidator()
         self._ttl = session_ttl_seconds
         self._sessions: dict[str, _DictateSession] = {}
@@ -141,8 +144,15 @@ class DictateService:
                 session.raw_segment = cleaned
                 session.segment_text = cleaned
 
-        combined = _combine(session.draft_prefix, session.segment_text)
         is_final = action == "final"
+        if is_final and self._refiner is not None and session.segment_text:
+            session.segment_text = await self._refiner.refine(
+                session.segment_text,
+                context_hints=context_hints,
+                draft_prefix=session.draft_prefix,
+            )
+
+        combined = _combine(session.draft_prefix, session.segment_text)
         if is_final:
             self._sessions.pop(session_id, None)
 
