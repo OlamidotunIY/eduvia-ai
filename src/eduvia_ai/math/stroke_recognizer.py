@@ -50,23 +50,42 @@ class StrokeHmerRecognizer:
         if not self._model_catalog or not self._model_factory:
             return []
         configured = self._model_factory.configured_providers()
-        vision_providers = configured & {"gemini", "openai"}
-        if not vision_providers:
+        if not configured:
             return []
 
+        def is_vision_capable(spec: ModelSpec) -> bool:
+            if spec.provider in {"gemini", "openai"}:
+                return True
+            if spec.provider == "groq":
+                lid = spec.id.lower()
+                return "qwen" in lid or "vision" in lid or "llama-4" in lid
+            return False
+
+        # Strictly stay within low-cost / free tiers (low + free medium) — NEVER escalate to high tier!
         ordered: list[ModelSpec] = []
         seen_ids: set[str] = set()
-        for tier in ("low", "medium", "high"):
-            candidates = [
-                entry
-                for entry in self._model_catalog.entries
-                if entry.tier == tier and entry.provider in vision_providers
-            ]
-            candidates.sort(key=lambda e: e.priority)
-            for spec in candidates:
-                if spec.id not in seen_ids:
-                    seen_ids.add(spec.id)
-                    ordered.append(spec)
+        candidates = [
+            entry
+            for entry in self._model_catalog.entries
+            if entry.provider in configured
+            and is_vision_capable(entry)
+            and (
+                entry.tier == "low"
+                or (entry.tier == "medium" and entry.cost_tier == "free")
+            )
+        ]
+        # Prefer Groq free vision first (fast, generous free quota), then low-tier free, then other low/free medium
+        candidates.sort(
+            key=lambda e: (
+                0 if e.provider == "groq" else 1 if e.tier == "low" else 2,
+                0 if e.cost_tier == "free" else 1,
+                e.priority,
+            )
+        )
+        for spec in candidates:
+            if spec.id not in seen_ids:
+                seen_ids.add(spec.id)
+                ordered.append(spec)
         return ordered
 
     async def recognize_async(
