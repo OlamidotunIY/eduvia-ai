@@ -46,15 +46,16 @@ class StrokeHmerRecognizer:
         self._model_catalog = model_catalog
         self._model_factory = model_factory
 
-    def _select_fast_vision_spec(self) -> ModelSpec | None:
+    def _candidate_vision_specs(self) -> list[ModelSpec]:
         if not self._model_catalog or not self._model_factory:
-            return None
+            return []
         configured = self._model_factory.configured_providers()
         vision_providers = configured & {"gemini", "openai"}
         if not vision_providers:
-            return None
+            return []
 
-        # Prefer lowest-tier (fastest) configured vision-capable model from config/model_tiers.json
+        ordered: list[ModelSpec] = []
+        seen_ids: set[str] = set()
         for tier in ("low", "medium", "high"):
             candidates = [
                 entry
@@ -62,9 +63,11 @@ class StrokeHmerRecognizer:
                 if entry.tier == tier and entry.provider in vision_providers
             ]
             candidates.sort(key=lambda e: e.priority)
-            if candidates:
-                return candidates[0]
-        return None
+            for spec in candidates:
+                if spec.id not in seen_ids:
+                    seen_ids.add(spec.id)
+                    ordered.append(spec)
+        return ordered
 
     async def recognize_async(
         self,
@@ -92,21 +95,21 @@ class StrokeHmerRecognizer:
             )
 
         if image_base64 and image_base64.strip() and self._model_factory:
-            spec = self._select_fast_vision_spec()
-            if spec is not None:
+            specs = self._candidate_vision_specs()
+            data_url = (
+                image_base64
+                if image_base64.startswith("data:")
+                else f"data:image/png;base64,{image_base64}"
+            )
+            msg = HumanMessage(
+                content=[
+                    {"type": "text", "text": _VISION_PROMPT},
+                    {"type": "image_url", "image_url": {"url": data_url}},
+                ]
+            )
+            for spec in specs:
                 model = self._model_factory.create(spec, max_tokens=256)
-                data_url = (
-                    image_base64
-                    if image_base64.startswith("data:")
-                    else f"data:image/png;base64,{image_base64}"
-                )
                 try:
-                    msg = HumanMessage(
-                        content=[
-                            {"type": "text", "text": _VISION_PROMPT},
-                            {"type": "image_url", "image_url": {"url": data_url}},
-                        ]
-                    )
                     resp = await model.ainvoke([msg])
                     raw_text = (
                         resp.content
@@ -175,7 +178,10 @@ class StrokeHmerRecognizer:
                     )
                 except Exception as exc:
                     logger.warning(
-                        "Vision ink recognition failed on %s: %s", spec.id, exc
+                        "Vision ink recognition failed on %s (%s), trying next model: %s",
+                        spec.id,
+                        spec.provider,
+                        exc,
                     )
 
         return self.recognize(strokes=strokes, hint_text=hint_text)
