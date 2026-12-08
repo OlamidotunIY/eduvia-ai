@@ -104,7 +104,11 @@ class AppRuntime:
 
         math_solver = SymPySolver()
         graph_analyzer = GraphAnalyzer()
-        stroke_recognizer = StrokeHmerRecognizer(settings=settings)
+        stroke_recognizer = StrokeHmerRecognizer(
+        settings=settings,
+        model_catalog=model_catalog,
+        model_factory=model_factory,
+    )
 
         def _local_tools(org_id: str) -> list[BaseTool]:
             return [

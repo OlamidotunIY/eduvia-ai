@@ -4,11 +4,11 @@ import re
 from typing import Any
 
 from langchain_core.messages import HumanMessage
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_openai import ChatOpenAI
 
 from eduvia_ai.core.config import Settings
 from eduvia_ai.math.schemas import HmerRecognitionResult
+from eduvia_ai.models.catalog import ModelCatalog, ModelSpec
+from eduvia_ai.models.factory import ModelFactory
 
 logger = logging.getLogger(__name__)
 
@@ -34,37 +34,36 @@ Rules:
 
 
 class StrokeHmerRecognizer:
-    """Vision-backed ink classifier & math expression extractor with deterministic fallback."""
+    """Vision-backed ink classifier & math extractor using Eduvia's configured ModelCatalog."""
 
-    def __init__(self, settings: Settings | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        model_catalog: ModelCatalog | None = None,
+        model_factory: ModelFactory | None = None,
+    ) -> None:
         self._settings = settings
+        self._model_catalog = model_catalog
+        self._model_factory = model_factory
 
-    def _build_vision_model(self):
-        if not self._settings:
+    def _select_fast_vision_spec(self) -> ModelSpec | None:
+        if not self._model_catalog or not self._model_factory:
             return None
-        gemini_key = self._settings.gemini_api_key
-        if gemini_key and gemini_key.get_secret_value().strip():
-            model_name = (
-                self._settings.gemini_default_model or "gemini-3.5-flash-lite"
-            ).strip()
-            return ChatGoogleGenerativeAI(
-                model=model_name,
-                google_api_key=gemini_key.get_secret_value(),
-                temperature=0.0,
-                max_output_tokens=256,
-                timeout=15.0,
-                max_retries=1,
-            )
-        openai_key = self._settings.openai_api_key
-        if openai_key and openai_key.get_secret_value().strip():
-            return ChatOpenAI(
-                model="gpt-4o-mini",
-                api_key=openai_key.get_secret_value(),
-                temperature=0.0,
-                max_tokens=256,
-                timeout=15.0,
-                max_retries=1,
-            )
+        configured = self._model_factory.configured_providers()
+        vision_providers = configured & {"gemini", "openai"}
+        if not vision_providers:
+            return None
+
+        # Prefer lowest-tier (fastest) configured vision-capable model from config/model_tiers.json
+        for tier in ("low", "medium", "high"):
+            candidates = [
+                entry
+                for entry in self._model_catalog.entries
+                if entry.tier == tier and entry.provider in vision_providers
+            ]
+            candidates.sort(key=lambda e: e.priority)
+            if candidates:
+                return candidates[0]
         return None
 
     async def recognize_async(
@@ -80,14 +79,22 @@ class StrokeHmerRecognizer:
                 recognized_latex=text,
                 category="math",
                 can_plot_graph="x" in text.lower(),
-                suggested_operations=["solve", "simplify", "factor", "expand", "differentiate", "integrate"],
+                suggested_operations=[
+                    "solve",
+                    "simplify",
+                    "factor",
+                    "expand",
+                    "differentiate",
+                    "integrate",
+                ],
                 confidence=0.92,
                 needs_teacher_confirmation=False,
             )
 
-        if image_base64 and image_base64.strip():
-            model = self._build_vision_model()
-            if model is not None:
+        if image_base64 and image_base64.strip() and self._model_factory:
+            spec = self._select_fast_vision_spec()
+            if spec is not None:
+                model = self._model_factory.create(spec, max_tokens=256)
                 data_url = (
                     image_base64
                     if image_base64.startswith("data:")
@@ -110,7 +117,9 @@ class StrokeHmerRecognizer:
                             if isinstance(part, dict)
                         )
                     )
-                    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text.strip())
+                    cleaned = re.sub(
+                        r"^```(?:json)?\s*|\s*```$", "", raw_text.strip()
+                    )
                     parsed = json.loads(cleaned)
                     category = parsed.get("category", "unknown")
                     if category not in {
@@ -123,7 +132,10 @@ class StrokeHmerRecognizer:
                     }:
                         category = "unknown"
                     expr = str(parsed.get("expression", "")).strip()
-                    can_plot = bool(parsed.get("can_plot_graph", False)) and category == "math"
+                    can_plot = (
+                        bool(parsed.get("can_plot_graph", False))
+                        and category == "math"
+                    )
                     allowed_ops = {
                         "solve",
                         "simplify",
@@ -135,12 +147,24 @@ class StrokeHmerRecognizer:
                     }
                     raw_ops = parsed.get("suggested_operations", [])
                     ops = (
-                        [op for op in raw_ops if isinstance(op, str) and op in allowed_ops]
+                        [
+                            op
+                            for op in raw_ops
+                            if isinstance(op, str) and op in allowed_ops
+                        ]
                         if isinstance(raw_ops, list)
                         else []
                     )
                     confidence = float(parsed.get("confidence", 0.85))
                     confidence = max(0.0, min(1.0, confidence))
+                    logger.info(
+                        "Vision ink recognized via %s (%s): category=%s expr=%r can_plot=%s",
+                        spec.id,
+                        spec.provider,
+                        category,
+                        expr,
+                        can_plot,
+                    )
                     return HmerRecognitionResult(
                         recognized_latex=expr,
                         category=category,
@@ -150,7 +174,9 @@ class StrokeHmerRecognizer:
                         needs_teacher_confirmation=confidence < 0.75,
                     )
                 except Exception as exc:
-                    logger.warning("Vision ink recognition failed: %s", exc)
+                    logger.warning(
+                        "Vision ink recognition failed on %s: %s", spec.id, exc
+                    )
 
         return self.recognize(strokes=strokes, hint_text=hint_text)
 
@@ -165,7 +191,14 @@ class StrokeHmerRecognizer:
                 recognized_latex=hint_text.strip(),
                 category="math",
                 can_plot_graph="x" in hint_text.lower(),
-                suggested_operations=["solve", "simplify", "factor", "expand", "differentiate", "integrate"],
+                suggested_operations=[
+                    "solve",
+                    "simplify",
+                    "factor",
+                    "expand",
+                    "differentiate",
+                    "integrate",
+                ],
                 confidence=0.92,
                 needs_teacher_confirmation=True,
             )
