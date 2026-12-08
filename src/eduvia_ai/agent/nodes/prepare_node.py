@@ -66,7 +66,12 @@ def make_prepare_node(
                 "latency_ms": 0,
             }
 
+        existing_messages = list(state.get("messages") or [])
+        is_first_turn = len(existing_messages) == 0
+
         async def _load_workspace_context() -> dict[str, Any] | None:
+            if not is_first_turn:
+                return None
             if deps.preloaded_context is not None:
                 return deps.preloaded_context
             if nestjs_client is None or not deps.raw_teacher_context_token:
@@ -82,7 +87,7 @@ def make_prepare_node(
                 return None
 
         async def _load_rag() -> Any | None:
-            if retrieve_knowledge_fn is None:
+            if not is_first_turn or retrieve_knowledge_fn is None:
                 return None
             try:
                 return await retrieve_knowledge_fn(
@@ -113,23 +118,20 @@ def make_prepare_node(
                 for p in rag_output.passages
             ]
 
-        sys_messages = build_context_messages(
-            teacher_context=ctx,
-            input_mode=state.get("input_mode", "text"),
-            workspace_context=workspace_context,
-            metadata=deps.metadata,
-            contexts=deps.contexts,
-            attachments=deps.attachments,
-            rag_context_text=rag_text,
-        )
-
-        # Preserve prior conversation history already checkpointed in Redis
-        existing_messages = list(state.get("messages") or [])
-        turn_messages = (
-            [*sys_messages, HumanMessage(content=user_message)]
-            if not existing_messages
-            else [HumanMessage(content=user_message)]
-        )
+        turn_messages: list[Any]
+        if is_first_turn:
+            sys_messages = build_context_messages(
+                teacher_context=ctx,
+                input_mode=state.get("input_mode", "text"),
+                workspace_context=workspace_context,
+                metadata=deps.metadata,
+                contexts=deps.contexts,
+                attachments=deps.attachments,
+                rag_context_text=rag_text,
+            )
+            turn_messages = [*sys_messages, HumanMessage(content=user_message)]
+        else:
+            turn_messages = [HumanMessage(content=user_message)]
 
         return {
             "messages": turn_messages,

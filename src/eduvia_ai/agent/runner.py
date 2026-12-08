@@ -1,7 +1,7 @@
 from collections.abc import AsyncIterator
 from typing import Any
 
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 
 from eduvia_ai.agent.middleware.hitl import (
@@ -30,7 +30,14 @@ def _thread_id(org_id: str, conversation_id: str) -> str:
 
 
 def _extract_last_ai_text(messages: list[Any]) -> str:
+    """Return the latest non-empty AI text produced in the CURRENT turn only.
+
+    Stops at the most recent HumanMessage so an interrupted or tool-only turn
+    never leaks the previous turn's assistant reply.
+    """
     for msg in reversed(messages):
+        if isinstance(msg, HumanMessage):
+            break
         if isinstance(msg, AIMessage):
             content = msg.content
             if isinstance(content, str) and content.strip():
@@ -80,9 +87,20 @@ class AgentRunner:
         interrupts = extract_interrupt_summaries(raw_interrupts, specs_by_name=specs)
         interrupted = bool(interrupts)
         messages = list(raw_state.get("messages") or [])
+        tool_summaries = [
+            ToolExecutionSummary.model_validate(t)
+            for t in (raw_state.get("tool_summaries") or [])
+        ]
         assistant_text = _extract_last_ai_text(messages)
         if interrupted and not assistant_text:
             assistant_text = "Approval required before executing the requested Eduvia action."
+        elif not interrupted and not assistant_text and tool_summaries:
+            lines = [f"- {t.summary}" for t in tool_summaries if t.summary]
+            assistant_text = (
+                "Completed the requested action:\n" + "\n".join(lines)
+                if lines
+                else "Completed the requested action."
+            )
 
         in_tokens = int(raw_state.get("input_tokens") or 0)
         out_tokens = int(raw_state.get("output_tokens") or 0)
@@ -92,10 +110,7 @@ class AgentRunner:
             conversation_id=conversation_id,
             assistant_message=assistant_text,
             citations=[Citation.model_validate(c) for c in (raw_state.get("citations") or [])],
-            tool_executions_summary=[
-                ToolExecutionSummary.model_validate(t)
-                for t in (raw_state.get("tool_summaries") or [])
-            ],
+            tool_executions_summary=tool_summaries,
             interrupts=interrupts,
             interrupted=interrupted,
             usage=TokenUsage(
