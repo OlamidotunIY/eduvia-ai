@@ -60,5 +60,10 @@ class GraphAnalysisResult(BaseModel):
 
 class HmerRecognitionResult(BaseModel):
     recognized_latex: str
+    category: Literal[
+        "math", "chemistry", "physics", "english", "diagram", "unknown"
+    ] = "unknown"
+    can_plot_graph: bool = False
+    suggested_operations: list[str] = Field(default_factory=list)
     confidence: float = Field(ge=0.0, le=1.0)
     needs_teacher_confirmation: bool = True

@@ -23,8 +23,9 @@ async def recognize_math(
     _: Any = Depends(verify_service_auth),
 ) -> HmerRecognitionResult:
     runtime: AppRuntime = request.app.state.runtime
-    return runtime.stroke_recognizer.recognize(
+    return await runtime.stroke_recognizer.recognize_async(
         strokes=payload.strokes,
+        image_base64=payload.image_base64,
         hint_text=payload.hint_text,
     )
 
