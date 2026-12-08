@@ -44,8 +44,11 @@ class StrokeHmerRecognizer:
             return None
         gemini_key = self._settings.gemini_api_key
         if gemini_key and gemini_key.get_secret_value().strip():
+            model_name = (
+                self._settings.gemini_default_model or "gemini-3.5-flash-lite"
+            ).strip()
             return ChatGoogleGenerativeAI(
-                model="gemini-2.5-flash",
+                model=model_name,
                 google_api_key=gemini_key.get_secret_value(),
                 temperature=0.0,
                 max_output_tokens=256,
