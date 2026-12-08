@@ -24,6 +24,7 @@ Inspect the handwritten selection image carefully and return ONLY a single valid
 
 Rules:
 - For math expressions/equations, write standard ASCII math notation compatible with SymPy (use ^ for powers like x^2, * only where needed, sin(x), cos(x), sqrt(x)).
+- Pay VERY close attention to every single handwritten digit and leading numeric coefficient touching a variable (e.g. `2x - 4`, `3x^2`, `-5x`, `4x + 1`). Never drop a leading digit like `2` in `2x` even when the `2` and `x` are written close together or slightly connected.
 - Set can_plot_graph = true ONLY if category is "math" AND the expression is a plottable function of x (like y = x^2 - 4x + 3, f(x) = 2x + 1, sin(x), x^3 - 3x, or a polynomial/trig expression in x).
 - For category "math", include only the operations from ["solve", "simplify", "factor", "expand", "differentiate", "integrate", "stats"] that genuinely make sense for the written expression.
 - If it is a list of numbers (e.g. "4, 8, 6, 5, 3"), set category = "math", can_plot_graph = false, suggested_operations = ["stats"].
