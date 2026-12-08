@@ -6,6 +6,63 @@ from eduvia_ai.agent.prompts.system_prompt import TEACHER_SYSTEM_PROMPT
 from eduvia_ai.integrations.teacher_context import TeacherContextClaims
 
 
+def build_turn_attachment_messages(
+    *,
+    metadata: dict[str, Any] | None = None,
+    contexts: list[dict[str, Any]] | None = None,
+    attachments: list[dict[str, Any]] | None = None,
+) -> list[SystemMessage]:
+    """Build per-turn SystemMessage blocks for explicitly attached UI contexts and files."""
+    messages: list[SystemMessage] = []
+
+    attached_contexts = contexts if contexts else (metadata or {}).get("contexts")
+    if isinstance(attached_contexts, list) and attached_contexts:
+        ctx_lines: list[str] = []
+        for item in attached_contexts[:20]:
+            if isinstance(item, dict):
+                cat = str(item.get("category") or "entity")
+                label = str(item.get("label") or item.get("id") or "")
+                entity_id = str(item.get("id") or "")
+                if label:
+                    ctx_lines.append(
+                        f"- {cat}: {label}" + (f" (id={entity_id})" if entity_id else "")
+                    )
+            elif isinstance(item, str) and item.strip():
+                ctx_lines.append(f"- {item.strip()}")
+        if ctx_lines:
+            messages.append(
+                SystemMessage(
+                    content=(
+                        "Explicitly attached Eduvia workspace contexts for this turn "
+                        "(prioritize these entities):\n" + "\n".join(ctx_lines)
+                    )
+                )
+            )
+
+    attached_files = attachments if attachments else (metadata or {}).get("attachments")
+    if isinstance(attached_files, list) and attached_files:
+        file_blocks: list[str] = []
+        for file_item in attached_files[:8]:
+            if not isinstance(file_item, dict):
+                continue
+            name = str(file_item.get("name") or "attachment")
+            mime = str(file_item.get("mimeType") or file_item.get("mime_type") or "")
+            text_content = file_item.get("textContent") or file_item.get("text_content")
+            header = f"File: {name}" + (f" ({mime})" if mime else "")
+            if isinstance(text_content, str) and text_content.strip():
+                file_blocks.append(f"{header}\n```\n{text_content[:12000]}\n```")
+            else:
+                file_blocks.append(header)
+        if file_blocks:
+            messages.append(
+                SystemMessage(
+                    content="User-attached files for this turn:\n" + "\n\n".join(file_blocks)
+                )
+            )
+
+    return messages
+
+
 def build_context_messages(
     *,
     teacher_context: TeacherContextClaims,
@@ -83,49 +140,12 @@ def build_context_messages(
     if rag_context_text and rag_context_text.strip():
         messages.append(SystemMessage(content=rag_context_text.strip()))
 
-    attached_contexts = contexts if contexts else (metadata or {}).get("contexts")
-    if isinstance(attached_contexts, list) and attached_contexts:
-        ctx_lines: list[str] = []
-        for item in attached_contexts[:20]:
-            if isinstance(item, dict):
-                cat = str(item.get("category") or "entity")
-                label = str(item.get("label") or item.get("id") or "")
-                entity_id = str(item.get("id") or "")
-                if label:
-                    ctx_lines.append(
-                        f"- {cat}: {label}" + (f" (id={entity_id})" if entity_id else "")
-                    )
-            elif isinstance(item, str) and item.strip():
-                ctx_lines.append(f"- {item.strip()}")
-        if ctx_lines:
-            messages.append(
-                SystemMessage(
-                    content=(
-                        "Explicitly attached Eduvia workspace contexts for this turn "
-                        "(prioritize these entities):\n" + "\n".join(ctx_lines)
-                    )
-                )
-            )
-
-    attached_files = attachments if attachments else (metadata or {}).get("attachments")
-    if isinstance(attached_files, list) and attached_files:
-        file_blocks: list[str] = []
-        for file_item in attached_files[:8]:
-            if not isinstance(file_item, dict):
-                continue
-            name = str(file_item.get("name") or "attachment")
-            mime = str(file_item.get("mimeType") or file_item.get("mime_type") or "")
-            text_content = file_item.get("textContent") or file_item.get("text_content")
-            header = f"File: {name}" + (f" ({mime})" if mime else "")
-            if isinstance(text_content, str) and text_content.strip():
-                file_blocks.append(f"{header}\n```\n{text_content[:12000]}\n```")
-            else:
-                file_blocks.append(header)
-        if file_blocks:
-            messages.append(
-                SystemMessage(
-                    content="User-attached files for this turn:\n" + "\n\n".join(file_blocks)
-                )
-            )
+    messages.extend(
+        build_turn_attachment_messages(
+            metadata=metadata,
+            contexts=contexts,
+            attachments=attachments,
+        )
+    )
 
     return messages

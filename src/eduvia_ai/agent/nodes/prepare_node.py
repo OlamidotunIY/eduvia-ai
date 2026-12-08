@@ -7,7 +7,10 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
 
 from eduvia_ai.agent.policies.intent_router import IntentRouter
-from eduvia_ai.agent.prompts.context_messages import build_context_messages
+from eduvia_ai.agent.prompts.context_messages import (
+    build_context_messages,
+    build_turn_attachment_messages,
+)
 from eduvia_ai.agent.state import AgentTurnDependencies, EduviaAgentState
 from eduvia_ai.core.errors import AuthorizationError, ExternalServiceError
 from eduvia_ai.core.logging import get_logger
@@ -131,7 +134,12 @@ def make_prepare_node(
             )
             turn_messages = [*sys_messages, HumanMessage(content=user_message)]
         else:
-            turn_messages = [HumanMessage(content=user_message)]
+            turn_attachment_msgs = build_turn_attachment_messages(
+                metadata=deps.metadata,
+                contexts=deps.contexts,
+                attachments=deps.attachments,
+            )
+            turn_messages = [*turn_attachment_msgs, HumanMessage(content=user_message)]
 
         return {
             "messages": turn_messages,
