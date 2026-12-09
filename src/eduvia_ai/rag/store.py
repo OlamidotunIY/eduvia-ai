@@ -2,7 +2,7 @@ import math
 import re
 from typing import Any, Protocol
 
-from elasticsearch import AsyncElasticsearch
+from elasticsearch import AsyncElasticsearch, BadRequestError
 
 from eduvia_ai.core.errors import AuthorizationError
 from eduvia_ai.rag.schemas import KnowledgeChunk, KnowledgeSearchQuery, RetrievedPassage
@@ -162,7 +162,13 @@ class ElasticsearchKnowledgeStore:
                 "filter": [tenant_filter],
             }
 
-        res = await self._client.search(index=self._index_name, **body)
+        try:
+            res = await self._client.search(index=self._index_name, **body)
+        except BadRequestError:
+            if "knn" not in body:
+                raise
+            body.pop("knn", None)
+            res = await self._client.search(index=self._index_name, **body)
         passages: list[RetrievedPassage] = []
         for hit in res.get("hits", {}).get("hits", []):
             src = hit.get("_source") or {}
