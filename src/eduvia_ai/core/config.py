@@ -66,8 +66,8 @@ class Settings(BaseSettings):
     agent_max_tool_calls: int = Field(default=10, ge=1, le=30)
     agent_max_duration_seconds: float = Field(default=120.0, gt=1.0, le=300.0)
     agent_max_tokens_per_turn: int = Field(default=12000, ge=256, le=200000)
-    agent_summary_trigger_tokens: int = Field(default=4000, ge=500, le=100000)
-    agent_summary_keep_messages: int = Field(default=8, ge=2, le=50)
+    agent_summary_trigger_tokens: int = Field(default=48000, ge=500, le=200000)
+    agent_summary_keep_messages: int = Field(default=12, ge=2, le=50)
 
     @property
     def is_production_like(self) -> bool:

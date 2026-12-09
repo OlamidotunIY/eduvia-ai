@@ -153,13 +153,23 @@ def make_agent_loop_node(
                 preferred_provider=settings.default_llm_provider,
                 require_tools=bool(all_tools),
             )
-            summary_model, _ = build_fallback_models(
+            summary_preferred = (
+                "groq"
+                if "groq" in model_factory.configured_providers()
+                else settings.default_llm_provider
+            )
+            summary_primary, summary_fallbacks = build_fallback_models(
                 catalog=model_catalog,
                 factory=model_factory,
                 requested_tier="low",
                 max_allowed_tier=deps.max_allowed_tier,
-                preferred_provider=settings.default_llm_provider,
+                preferred_provider=summary_preferred,
                 require_tools=False,
+            )
+            summary_model = (
+                summary_primary.with_fallbacks(summary_fallbacks)
+                if summary_fallbacks
+                else summary_primary
             )
 
         middleware_stack = build_agent_middleware_stack(
