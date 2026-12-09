@@ -195,6 +195,48 @@ def make_agent_loop_node(
         result_messages = list(result.get("messages") or [])
         new_messages = result_messages[prior_count:]
 
+        # Guard against Gemini thinking models occasionally returning an empty final AIMessage
+        # immediately after a read ToolMessage without executing the requested follow-up write tool.
+        if (
+            len(new_messages) >= 2
+            and isinstance(new_messages[-1], AIMessage)
+            and not getattr(new_messages[-1], "tool_calls", None)
+            and isinstance(new_messages[-2], ToolMessage)
+        ):
+            last_content = new_messages[-1].content
+            has_text = (
+                (isinstance(last_content, str) and bool(last_content.strip()))
+                or (
+                    isinstance(last_content, list)
+                    and any(
+                        isinstance(b, dict)
+                        and b.get("type") == "text"
+                        and str(b.get("text", "")).strip()
+                        for b in last_content
+                    )
+                )
+            )
+            if not has_text:
+                from langchain_core.messages import HumanMessage
+
+                continuation = await compiled_agent.ainvoke(
+                    {
+                        "messages": [
+                            *result_messages[:-1],
+                            HumanMessage(
+                                content=(
+                                    "You just received the tool result above. Do not stop here — "
+                                    "complete the teacher's request now by calling the appropriate "
+                                    "write tool (e.g. update_classroom) or giving a complete final answer."
+                                )
+                            ),
+                        ]
+                    },
+                    config=config,
+                )
+                result_messages = list(continuation.get("messages") or [])
+                new_messages = result_messages[prior_count:]
+
         usage, provider, model, tool_summaries, tool_citations, ui_actions = (
             _extract_turn_telemetry(
                 new_messages=new_messages,

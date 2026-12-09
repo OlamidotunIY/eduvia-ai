@@ -9,6 +9,22 @@ from eduvia_ai.tools.formatter import describe_tool_batch
 from eduvia_ai.tools.schemas import ToolSpec
 
 
+def _extract_chunk_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and block.get("type") == "text":
+                val = block.get("text")
+                if isinstance(val, str):
+                    parts.append(val)
+        return "".join(parts)
+    return ""
+
+
 async def stream_graph_events(
     *,
     graph: Any,
@@ -36,7 +52,7 @@ async def stream_graph_events(
         if mode == "messages":
             msg_chunk, _meta = chunk
             if isinstance(msg_chunk, AIMessageChunk):
-                text = msg_chunk.content if isinstance(msg_chunk.content, str) else ""
+                text = _extract_chunk_text(msg_chunk.content)
                 if text:
                     yield AgentStreamEvent(event="delta", data={"text": text})
                 if msg_chunk.tool_call_chunks:
