@@ -10,16 +10,30 @@ from eduvia_ai.tools.formatter import build_approval_summary
 from eduvia_ai.tools.schemas import InterruptSummary, ToolSpec
 
 
-def build_hitl_middleware(write_specs: list[ToolSpec]) -> AgentMiddleware | None:
-    """Build LangChain HumanInTheLoopMiddleware for pure pause/resume on write tools."""
-    if not write_specs:
+def effective_requires_approval(spec: ToolSpec) -> bool:
+    """Resolve whether a tool requires human-in-the-loop approval.
+
+    Defaults to True for write (mutation) tools and False for read (query) tools,
+    while honoring explicit org/teacher catalog overrides via `spec.requires_approval`.
+    """
+    if spec.always_require_approval:
+        return True
+    if spec.requires_approval is not None:
+        return bool(spec.requires_approval)
+    return spec.mode == "write"
+
+
+def build_hitl_middleware(tool_specs: list[ToolSpec]) -> AgentMiddleware | None:
+    """Build LangChain HumanInTheLoopMiddleware for tools requiring approval."""
+    approval_specs = [spec for spec in tool_specs if effective_requires_approval(spec)]
+    if not approval_specs:
         return None
 
     interrupt_on: dict[str, bool | InterruptOnConfig] = {}
-    for spec in write_specs:
+    for spec in approval_specs:
         interrupt_on[spec.name] = InterruptOnConfig(
             allowed_decisions=["approve", "edit", "reject"],
-            description=f"Approve Eduvia write action: {spec.name}",
+            description=f"Approve Eduvia action: {spec.name}",
         )
 
     return HumanInTheLoopMiddleware(

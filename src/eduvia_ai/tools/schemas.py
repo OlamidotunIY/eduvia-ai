@@ -14,6 +14,7 @@ class ToolSpec(BaseModel):
     category: str | None = None
     risk_level: str | None = None
     always_require_approval: bool = False
+    requires_approval: bool | None = None
 
 
 class Citation(BaseModel):

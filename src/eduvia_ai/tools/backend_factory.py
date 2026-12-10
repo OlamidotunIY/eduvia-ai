@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, create_model
 from eduvia_ai.integrations.nestjs_client import NestJsInternalClient
 from eduvia_ai.tools.schemas import ToolSpec
 
-_MAX_TOOL_OUTPUT_CHARS = 6000
+_MAX_TOOL_OUTPUT_CHARS = 4500
 
 
 def parse_raw_tool_specs(
@@ -21,19 +21,27 @@ def parse_raw_tool_specs(
         name = str(raw.get("name") or "").strip()
         if not name:
             continue
+        mode_val = "write" if raw.get("mode") == "write" else "read"
+        raw_req_approval = raw.get("requiresApproval")
+        if raw_req_approval is None:
+            raw_req_approval = raw.get("requires_approval")
+        requires_approval = (
+            bool(raw_req_approval) if raw_req_approval is not None else (mode_val == "write")
+        )
         spec = ToolSpec(
             name=name,
             description=str(raw.get("description") or f"Execute Eduvia tool {name}."),
             parameters_schema=dict(
                 raw.get("parametersSchema") or raw.get("parameters_schema") or {}
             ),
-            mode="write" if raw.get("mode") == "write" else "read",
+            mode=mode_val,
             required_permission=(raw.get("requiredPermission") or raw.get("required_permission")),
             category=raw.get("category"),
             risk_level=raw.get("riskLevel") or raw.get("risk_level"),
             always_require_approval=bool(
                 raw.get("alwaysRequireApproval") or raw.get("always_require_approval") or False
             ),
+            requires_approval=requires_approval,
         )
         if not include_write and spec.mode != "read":
             continue
@@ -83,15 +91,42 @@ def _build_args_model(spec: ToolSpec) -> type[BaseModel]:
 
 
 def _truncate_json_payload(payload: dict[str, Any]) -> str:
-    serialized = json.dumps(payload, default=str)
-    if len(serialized) > _MAX_TOOL_OUTPUT_CHARS:
-        return json.dumps(
-            {
-                "truncated": True,
-                "preview": serialized[: _MAX_TOOL_OUTPUT_CHARS - 200],
-            }
-        )
-    return serialized
+    serialized = json.dumps(payload, default=str, separators=(",", ":"))
+    if len(serialized) <= _MAX_TOOL_OUTPUT_CHARS:
+        return serialized
+
+    # Structured valid-JSON truncation: shrink the largest list inside payload["data"]
+    # (or top-level payload) so the LLM always receives valid, parseable JSON.
+    copy_payload: dict[str, Any] = json.loads(serialized)
+    target = (
+        copy_payload["data"]
+        if isinstance(copy_payload.get("data"), dict)
+        else copy_payload
+    )
+    list_keys = [k for k, v in target.items() if isinstance(v, list) and len(v) > 1]
+    if list_keys:
+        largest_key = max(list_keys, key=lambda k: len(target[k]))
+        original_len = len(target[largest_key])
+        items = list(target[largest_key])
+        while len(items) > 1:
+            items = items[: max(1, len(items) // 2)]
+            target[largest_key] = items
+            target["_truncated"] = True
+            target["returned"] = len(items)
+            target.setdefault("total", original_len)
+            candidate = json.dumps(copy_payload, default=str, separators=(",", ":"))
+            if len(candidate) <= _MAX_TOOL_OUTPUT_CHARS:
+                return candidate
+
+    return json.dumps(
+        {
+            "status": copy_payload.get("status", "succeeded"),
+            "toolName": copy_payload.get("toolName"),
+            "truncated": True,
+            "preview": serialized[: _MAX_TOOL_OUTPUT_CHARS - 200],
+        },
+        separators=(",", ":"),
+    )
 
 
 def build_backend_tools(

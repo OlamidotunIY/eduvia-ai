@@ -8,6 +8,7 @@ _TOOL_STATUS_LABELS: dict[str, str] = {
     "list_classrooms": "Checking your classrooms…",
     "get_classroom": "Inspecting classroom details…",
     "get_my_lessons": "Checking your lesson schedule…",
+    "bulk_update_lessons": "Updating scheduled lessons in bulk…",
     "list_lessons": "Checking lesson schedule…",
     "get_lesson": "Inspecting lesson details…",
     "get_board": "Inspecting the learning board…",
@@ -64,6 +65,10 @@ def summarize_tool_outcome(
 
     data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
     if isinstance(data, dict):
+        if isinstance(data.get("updatedCount"), int):
+            count = int(data["updatedCount"])
+            noun = "lesson" if count == 1 else "lessons"
+            return f"Updated {count} {noun} via {readable}."[:180]
         if isinstance(data.get("summary"), str) and str(data["summary"]).strip():
             return str(data["summary"]).strip()[:180]
         for list_key in (

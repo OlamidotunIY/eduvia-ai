@@ -21,7 +21,6 @@ def build_agent_middleware_stack(
 ) -> list[AgentMiddleware[Any, Any]]:
     """Assemble the complete ordered LangChain 1.5 middleware stack for a teacher turn."""
     specs_by_name = {spec.name: spec for spec in tool_specs}
-    write_specs = [spec for spec in tool_specs if spec.mode == "write"]
 
     stack: list[AgentMiddleware[Any, Any]] = [
         build_summarization_middleware(summary_model=summary_model, settings=settings),
@@ -29,7 +28,7 @@ def build_agent_middleware_stack(
         *build_limit_middleware(settings),
     ]
 
-    hitl = build_hitl_middleware(write_specs)
+    hitl = build_hitl_middleware(tool_specs)
     if hitl is not None:
         stack.append(hitl)
 
