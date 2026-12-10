@@ -1,11 +1,12 @@
+import json
 from collections.abc import AsyncIterator
 from typing import Any
 
-from langchain_core.messages import AIMessageChunk
+from langchain_core.messages import AIMessageChunk, ToolMessage
 
 from eduvia_ai.agent.middleware.hitl import extract_interrupt_summaries
 from eduvia_ai.agent.state import AgentStreamEvent, AgentTurnResult
-from eduvia_ai.tools.formatter import describe_tool_batch
+from eduvia_ai.tools.formatter import describe_tool_batch, summarize_tool_outcome
 from eduvia_ai.tools.schemas import ToolSpec
 
 
@@ -70,6 +71,32 @@ async def stream_graph_events(
                                 "tools": names,
                             },
                         )
+            elif isinstance(msg_chunk, ToolMessage):
+                tool_name = str(msg_chunk.name or "tool")
+                raw_content = (
+                    msg_chunk.content
+                    if isinstance(msg_chunk.content, str)
+                    else json.dumps(msg_chunk.content, default=str)
+                )
+                try:
+                    parsed = json.loads(raw_content)
+                    payload = parsed if isinstance(parsed, dict) else {"data": parsed}
+                except json.JSONDecodeError:
+                    payload = {"data": raw_content}
+                status = str(
+                    payload.get("status")
+                    or ("error" if getattr(msg_chunk, "status", None) == "error" else "succeeded")
+                )
+                exec_id = str(payload.get("executionId") or msg_chunk.tool_call_id or "")
+                yield AgentStreamEvent(
+                    event="tool",
+                    data={
+                        "tool_name": tool_name,
+                        "status": status,
+                        "execution_id": exec_id,
+                        "summary": summarize_tool_outcome(tool_name, status, payload),
+                    },
+                )
 
         elif mode == "updates" and isinstance(chunk, dict):
             if "__interrupt__" in chunk:

@@ -91,14 +91,8 @@ def build_tool_guard_middleware(
     *,
     specs_by_name: dict[str, ToolSpec],
 ) -> list[AgentMiddleware[Any, Any]]:
-    """Compose Eduvia's ToolGuardMiddleware with LangChain ToolRetry & ToolError middleware."""
+    """Compose Eduvia's ToolGuardMiddleware with LangChain ToolError middleware."""
     return [
         ToolGuardMiddleware(specs_by_name=specs_by_name),
-        ToolRetryMiddleware(
-            max_retries=2,
-            initial_delay=0.5,
-            backoff_factor=2.0,
-            jitter=True,
-        ),
         ToolErrorMiddleware(on_error=_format_tool_error),
     ]
