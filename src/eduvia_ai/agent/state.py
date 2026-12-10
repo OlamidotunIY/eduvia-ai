@@ -101,6 +101,7 @@ class EduviaAgentState(TypedDict, total=False):
     input_tokens: int
     output_tokens: int
     reasoning_tokens: int
+    context_tokens: int
     context_limit: int
     estimated_cost_usd: float
     summary_update: str | None

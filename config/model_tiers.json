@@ -9,7 +9,7 @@
       "enabled": true,
       "supports_tools": true,
       "max_context_tokens": 131072,
-      "max_output_tokens": 512,
+      "max_output_tokens": 2048,
       "input_cost_per_1m": 0.075,
       "output_cost_per_1m": 0.30
     },
@@ -22,7 +22,7 @@
       "enabled": true,
       "supports_tools": true,
       "max_context_tokens": 1000000,
-      "max_output_tokens": 512,
+      "max_output_tokens": 2048,
       "input_cost_per_1m": 0.75,
       "output_cost_per_1m": 3.75
     },
@@ -35,7 +35,7 @@
       "enabled": true,
       "supports_tools": true,
       "max_context_tokens": 128000,
-      "max_output_tokens": 512,
+      "max_output_tokens": 2048,
       "input_cost_per_1m": 0.10,
       "output_cost_per_1m": 0.50
     },
@@ -48,7 +48,7 @@
       "enabled": true,
       "supports_tools": true,
       "max_context_tokens": 128000,
-      "max_output_tokens": 512,
+      "max_output_tokens": 2048,
       "input_cost_per_1m": 0.05,
       "output_cost_per_1m": 0.40
     },
@@ -61,7 +61,7 @@
       "enabled": true,
       "supports_tools": true,
       "max_context_tokens": 1000000,
-      "max_output_tokens": 1200,
+      "max_output_tokens": 8192,
       "input_cost_per_1m": 1.50,
       "output_cost_per_1m": 7.50
     },
@@ -74,7 +74,7 @@
       "enabled": true,
       "supports_tools": true,
       "max_context_tokens": 131072,
-      "max_output_tokens": 1200,
+      "max_output_tokens": 8192,
       "input_cost_per_1m": 0.15,
       "output_cost_per_1m": 0.60
     },
@@ -87,7 +87,7 @@
       "enabled": true,
       "supports_tools": true,
       "max_context_tokens": 131072,
-      "max_output_tokens": 1200,
+      "max_output_tokens": 8192,
       "input_cost_per_1m": 0.15,
       "output_cost_per_1m": 0.60
     },
@@ -100,7 +100,7 @@
       "enabled": true,
       "supports_tools": true,
       "max_context_tokens": 1000000,
-      "max_output_tokens": 1200,
+      "max_output_tokens": 8192,
       "input_cost_per_1m": 0.75,
       "output_cost_per_1m": 3.75
     },
@@ -113,7 +113,7 @@
       "enabled": true,
       "supports_tools": true,
       "max_context_tokens": 200000,
-      "max_output_tokens": 1200,
+      "max_output_tokens": 8192,
       "input_cost_per_1m": 0.25,
       "output_cost_per_1m": 2.00
     },
@@ -126,7 +126,7 @@
       "enabled": true,
       "supports_tools": true,
       "max_context_tokens": 1000000,
-      "max_output_tokens": 2048,
+      "max_output_tokens": 16384,
       "input_cost_per_1m": 2.00,
       "output_cost_per_1m": 10.00
     },
@@ -139,7 +139,7 @@
       "enabled": true,
       "supports_tools": true,
       "max_context_tokens": 1000000,
-      "max_output_tokens": 2048,
+      "max_output_tokens": 16384,
       "input_cost_per_1m": 3.00,
       "output_cost_per_1m": 15.00
     },
@@ -152,7 +152,7 @@
       "enabled": true,
       "supports_tools": true,
       "max_context_tokens": 400000,
-      "max_output_tokens": 2048,
+      "max_output_tokens": 16384,
       "input_cost_per_1m": 2.00,
       "output_cost_per_1m": 10.00
     },
@@ -165,7 +165,7 @@
       "enabled": true,
       "supports_tools": true,
       "max_context_tokens": 400000,
-      "max_output_tokens": 2048,
+      "max_output_tokens": 16384,
       "input_cost_per_1m": 8.00,
       "output_cost_per_1m": 40.00
     }

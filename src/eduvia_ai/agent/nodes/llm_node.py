@@ -4,7 +4,7 @@ from typing import Any
 
 from langchain.agents import create_agent
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 
@@ -23,6 +23,49 @@ from eduvia_ai.tools.formatter import build_ui_action, summarize_tool_outcome
 from eduvia_ai.tools.schemas import Citation, ToolExecutionSummary, ToolSpec
 
 logger = get_logger("agent.llm_node")
+
+
+def _has_visible_ai_content(msg: AIMessage) -> bool:
+    if getattr(msg, "tool_calls", None):
+        return True
+    content = msg.content
+    if isinstance(content, str):
+        return bool(content.strip())
+    if isinstance(content, list):
+        return any(
+            (isinstance(b, str) and bool(b.strip()))
+            or (isinstance(b, dict) and b.get("type") == "text" and bool(str(b.get("text", "")).strip()))
+            for b in content
+        )
+    return False
+
+
+def _compact_prior_turn_messages(messages: list[Any], *, max_old_tool_chars: int = 600) -> list[Any]:
+    """Strip empty prior AIMessages and shrink bulky ToolMessages from earlier turns."""
+    last_human_idx = -1
+    for idx, msg in enumerate(messages):
+        if isinstance(msg, HumanMessage):
+            last_human_idx = idx
+
+    compacted: list[Any] = []
+    for idx, msg in enumerate(messages):
+        is_prior_turn = last_human_idx > 0 and idx < last_human_idx
+        if is_prior_turn and isinstance(msg, AIMessage) and not _has_visible_ai_content(msg):
+            continue
+        if is_prior_turn and isinstance(msg, ToolMessage):
+            raw = msg.content if isinstance(msg.content, str) else json.dumps(msg.content)
+            if len(raw) > max_old_tool_chars:
+                compacted.append(
+                    ToolMessage(
+                        content=f"{raw[:max_old_tool_chars]}... [compacted prior tool output; {len(raw)} chars total]",
+                        tool_call_id=msg.tool_call_id,
+                        name=msg.name,
+                        status=getattr(msg, "status", "success"),
+                    )
+                )
+                continue
+        compacted.append(msg)
+    return compacted
 
 
 def _extract_turn_telemetry(
@@ -154,8 +197,8 @@ def make_agent_loop_node(
                 require_tools=bool(all_tools),
             )
             summary_preferred = (
-                "groq"
-                if "groq" in model_factory.configured_providers()
+                "gemini"
+                if "gemini" in model_factory.configured_providers()
                 else settings.default_llm_provider
             )
             summary_primary, summary_fallbacks = build_fallback_models(
@@ -187,9 +230,10 @@ def make_agent_loop_node(
             middleware=middleware_stack,
         )
 
-        prior_count = len(state.get("messages") or [])
+        prepared_messages = _compact_prior_turn_messages(list(state.get("messages") or []))
+        prior_count = len(prepared_messages)
         result = await compiled_agent.ainvoke(
-            {"messages": state.get("messages", [])},
+            {"messages": prepared_messages},
             config=config,
         )
         result_messages = list(result.get("messages") or [])
@@ -200,42 +244,26 @@ def make_agent_loop_node(
         if (
             len(new_messages) >= 2
             and isinstance(new_messages[-1], AIMessage)
-            and not getattr(new_messages[-1], "tool_calls", None)
+            and not _has_visible_ai_content(new_messages[-1])
             and isinstance(new_messages[-2], ToolMessage)
         ):
-            last_content = new_messages[-1].content
-            has_text = (
-                (isinstance(last_content, str) and bool(last_content.strip()))
-                or (
-                    isinstance(last_content, list)
-                    and any(
-                        isinstance(b, dict)
-                        and b.get("type") == "text"
-                        and str(b.get("text", "")).strip()
-                        for b in last_content
-                    )
-                )
+            continuation = await compiled_agent.ainvoke(
+                {
+                    "messages": [
+                        *result_messages[:-1],
+                        HumanMessage(
+                            content=(
+                                "You just received the tool result above. Do not stop here — "
+                                "complete the teacher's request now by calling the appropriate "
+                                "write tool (e.g. update_classroom) or giving a complete final answer."
+                            )
+                        ),
+                    ]
+                },
+                config=config,
             )
-            if not has_text:
-                from langchain_core.messages import HumanMessage
-
-                continuation = await compiled_agent.ainvoke(
-                    {
-                        "messages": [
-                            *result_messages[:-1],
-                            HumanMessage(
-                                content=(
-                                    "You just received the tool result above. Do not stop here — "
-                                    "complete the teacher's request now by calling the appropriate "
-                                    "write tool (e.g. update_classroom) or giving a complete final answer."
-                                )
-                            ),
-                        ]
-                    },
-                    config=config,
-                )
-                result_messages = list(continuation.get("messages") or [])
-                new_messages = result_messages[prior_count:]
+            result_messages = list(continuation.get("messages") or [])
+            new_messages = result_messages[prior_count:]
 
         usage, provider, model, tool_summaries, tool_citations, ui_actions = (
             _extract_turn_telemetry(
@@ -256,6 +284,7 @@ def make_agent_loop_node(
             "input_tokens": usage.input_tokens,
             "output_tokens": usage.output_tokens,
             "reasoning_tokens": usage.reasoning_tokens,
+            "context_tokens": usage.context_tokens,
             "context_limit": usage.context_limit,
             "estimated_cost_usd": usage.estimated_cost_usd,
             "finish_reason": "stop",

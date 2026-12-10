@@ -105,6 +105,7 @@ class AgentRunner:
         in_tokens = int(raw_state.get("input_tokens") or 0)
         out_tokens = int(raw_state.get("output_tokens") or 0)
         reasoning_tokens = int(raw_state.get("reasoning_tokens") or 0)
+        context_tokens = int(raw_state.get("context_tokens") or (in_tokens + out_tokens))
         context_limit = int(raw_state.get("context_limit") or 128000)
         return AgentTurnResult(
             conversation_id=conversation_id,
@@ -118,6 +119,7 @@ class AgentRunner:
                 output_tokens=out_tokens,
                 reasoning_tokens=reasoning_tokens,
                 total_tokens=in_tokens + out_tokens,
+                context_tokens=context_tokens,
                 context_limit=context_limit,
                 estimated_cost_usd=float(raw_state.get("estimated_cost_usd") or 0.0),
             ),
