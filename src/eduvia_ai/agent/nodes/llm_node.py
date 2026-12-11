@@ -14,7 +14,7 @@ from eduvia_ai.core.config import Settings
 from eduvia_ai.core.errors import ExternalServiceError
 from eduvia_ai.core.logging import get_logger
 from eduvia_ai.integrations.nestjs_client import NestJsInternalClient
-from eduvia_ai.models.catalog import ModelCatalog
+from eduvia_ai.models.catalog import EffortSelection, ModelCatalog, ModelTier
 from eduvia_ai.models.choices import build_fallback_models
 from eduvia_ai.models.factory import ModelFactory
 from eduvia_ai.models.pricing import TokenUsage, accumulate_usage, extract_message_usage
@@ -23,6 +23,46 @@ from eduvia_ai.tools.formatter import build_ui_action, summarize_tool_outcome
 from eduvia_ai.tools.schemas import Citation, ToolExecutionSummary, ToolSpec
 
 logger = get_logger("agent.llm_node")
+
+
+def _resolve_effort_tier(effort: EffortSelection, user_message: str) -> ModelTier:
+    """Resolve user-selected effort into a concrete model tier.
+
+    - 'low' -> all free models only
+    - 'medium' -> mid-tier models
+    - 'high' -> flagship high-tier models
+    - 'auto' -> classify task difficulty heuristically
+    """
+    if effort in ("low", "medium", "high"):
+        return effort
+    text = (user_message or "").lower()
+    word_count = len(text.split())
+    high_markers = (
+        "diagnostic",
+        "root cause",
+        "remediation",
+        "curriculum",
+        "multi-week",
+        "compare across",
+        "analyze all",
+        "full lesson plan",
+    )
+    if word_count >= 60 or any(m in text for m in high_markers):
+        return "high"
+    medium_markers = (
+        "update",
+        "create",
+        "schedule",
+        "reschedule",
+        "draft",
+        "report",
+        "assignment",
+        "summarize",
+        "bulk",
+    )
+    if word_count >= 20 or any(m in text for m in medium_markers):
+        return "medium"
+    return "low"
 
 
 def _has_visible_ai_content(msg: AIMessage) -> bool:
@@ -188,10 +228,14 @@ def make_agent_loop_node(
             fallback_models: list[BaseChatModel] = []
             summary_model = override_model
         else:
+            resolved_tier = _resolve_effort_tier(
+                deps.effort,
+                str(state.get("user_message") or ""),
+            )
             primary_model, fallback_models = build_fallback_models(
                 catalog=model_catalog,
                 factory=model_factory,
-                requested_tier=deps.effort,
+                requested_tier=resolved_tier,
                 max_allowed_tier=deps.max_allowed_tier,
                 preferred_provider=settings.default_llm_provider,
                 require_tools=bool(all_tools),

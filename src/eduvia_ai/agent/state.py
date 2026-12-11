@@ -6,7 +6,7 @@ from langgraph.graph.message import add_messages
 from pydantic import BaseModel, Field
 
 from eduvia_ai.integrations.teacher_context import TeacherContextClaims
-from eduvia_ai.models.catalog import ModelTier
+from eduvia_ai.models.catalog import EffortSelection, ModelTier
 from eduvia_ai.models.pricing import TokenUsage
 from eduvia_ai.tools.schemas import Citation, InterruptSummary, ToolExecutionSummary
 
@@ -17,7 +17,7 @@ class AgentTurnInput(BaseModel):
     conversation_id: str = Field(min_length=1)
     message: str = Field(min_length=1, max_length=8000)
     input_mode: Literal["text", "voice"] = "text"
-    effort: ModelTier = "medium"
+    effort: EffortSelection = "low"
     teacher_context: TeacherContextClaims
     raw_teacher_context_token: str | None = None
     correlation_id: str | None = None
@@ -76,7 +76,7 @@ class AgentTurnDependencies:
     raw_teacher_context_token: str | None
     correlation_id: str | None
     max_allowed_tier: ModelTier
-    effort: ModelTier = "medium"
+    effort: EffortSelection = "low"
     preloaded_context: dict[str, Any] | None = None
     permitted_tools: list[dict[str, Any]] | None = None
     contexts: list[dict[str, Any]] = field(default_factory=list)

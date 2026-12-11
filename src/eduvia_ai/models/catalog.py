@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from eduvia_ai.core.errors import ConfigurationError
 
 ModelTier = Literal["low", "medium", "high"]
+EffortSelection = Literal["low", "medium", "high", "auto"]
 
 _TIER_CASCADE: dict[ModelTier, tuple[ModelTier, ...]] = {
     "high": ("high", "medium", "low"),
@@ -94,6 +95,33 @@ class ModelCatalog:
         effective_tier = (
             requested_tier if _TIER_RANK[requested_tier] <= max_rank else max_allowed_tier
         )
+
+        # Low effort strictly uses ALL enabled free models (Gemini + Groq) so if any
+        # single free model fails mid-session, fallback seamlessly tries the next free model.
+        if effective_tier == "low":
+            free_matches = [
+                entry
+                for entry in self._entries
+                if entry.cost_tier == "free"
+                and entry.provider in available_providers
+                and (not require_tools or entry.supports_tools)
+            ]
+            free_matches.sort(
+                key=lambda item: (
+                    0 if preferred_provider and item.provider == preferred_provider else 1,
+                    item.priority,
+                    0 if item.tier == "medium" else 1,
+                )
+            )
+            ordered_free: list[ModelSpec] = []
+            seen_free: set[tuple[str, str]] = set()
+            for entry in free_matches:
+                key = (entry.provider, entry.id)
+                if key not in seen_free:
+                    seen_free.add(key)
+                    ordered_free.append(entry)
+            return ordered_free
+
         cascade = tuple(t for t in _TIER_CASCADE[effective_tier] if _TIER_RANK[t] <= max_rank)
 
         ordered: list[ModelSpec] = []
