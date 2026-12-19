@@ -15,6 +15,9 @@ spec:
         - podSelector:
             matchLabels:
               app: eduvia-app
+        - podSelector:
+            matchLabels:
+              app: prometheus
       ports:
         - protocol: TCP
           port: 8000
