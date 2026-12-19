@@ -10,11 +10,13 @@ AI_GIT_URL ?= https://github.com/OlamidotunIY/eduvia-ai.git
 ifeq ($(OS),Windows_NT)
     SSH = C:\Windows\sysnative\OpenSSH\ssh.exe
     SCP = C:\Windows\sysnative\OpenSSH\scp.exe
+    RUN_MAKE = cmd /c "$(MAKE)"
     SSH_KEY ?= $(if $(wildcard $(USERPROFILE)\.ssh\id_rsa_aws),$(USERPROFILE)\.ssh\id_rsa_aws,$(USERPROFILE)\.ssh\id_rsa_azure)
     VM_IP = $(shell $(AWS_OPS) ip)
 else
     SSH = ssh
     SCP = scp
+    RUN_MAKE = $(MAKE)
     SSH_KEY ?= $(if $(wildcard ~/.ssh/id_rsa_aws),~/.ssh/id_rsa_aws,~/.ssh/id_rsa_azure)
     INSTANCE_ID = $(shell terraform -chdir=$(TF_DIR) output -raw instance_id)
     AWS_REGION = $(shell terraform -chdir=$(TF_DIR) output -raw aws_region)
@@ -53,10 +55,10 @@ deploy-stack:
 	$(if $(wildcard $(DEPLOY_ENV_FILE)),,$(error Missing deployment environment file: $(DEPLOY_ENV_FILE)))
 	@echo "=> Syncing $(DEPLOY_ENV_FILE) to AWS K3s EC2 ($(VM_IP))..."
 	@$(SCP) -O $(SSH_OPTIONS) -i $(SSH_KEY) $(DEPLOY_ENV_FILE) ubuntu@$(VM_IP):/tmp/.env.ai.production
-	$(MAKE) build-image
+	$(RUN_MAKE) build-image
 	@echo "=> Applying eduvia-ai-secrets and Kubernetes manifests..."
-	$(SSH) $(SSH_OPTIONS) -i $(SSH_KEY) ubuntu@$(VM_IP) "export KUBECONFIG=/home/ubuntu/.kube/config && trap 'rm -f /tmp/.env.ai.production' EXIT && kubectl create secret generic eduvia-ai-secrets --from-env-file=/tmp/.env.ai.production --dry-run=client -o yaml | kubectl apply -f - && AI_IMAGE=$$(cat /tmp/eduvia-ai-image) && kubectl apply -k eduvia-ai/infrastructure/k8s && kubectl set image deployment/eduvia-ai eduvia-ai=$$AI_IMAGE && kubectl rollout status deployment/eduvia-ai --timeout=180s"
-	$(MAKE) prune-runtime-images
+	$(SSH) $(SSH_OPTIONS) -i $(SSH_KEY) ubuntu@$(VM_IP) "export KUBECONFIG=/home/ubuntu/.kube/config && trap 'rm -f /tmp/.env.ai.production' EXIT && sed -i 's/\r$$//' /tmp/.env.ai.production && kubectl create secret generic eduvia-ai-secrets --from-env-file=/tmp/.env.ai.production --dry-run=client -o yaml | kubectl apply -f - && AI_IMAGE=$$(cat /tmp/eduvia-ai-image) && kubectl apply -k eduvia-ai/infrastructure/k8s && kubectl set image deployment/eduvia-ai eduvia-ai=$$AI_IMAGE && kubectl rollout status deployment/eduvia-ai --timeout=180s"
+	$(RUN_MAKE) prune-runtime-images
 	@echo "=> Eduvia AI deployed successfully!"
 
 build-image:
