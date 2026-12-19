@@ -42,7 +42,7 @@ spec:
               value: "http://tempo:4318"
           livenessProbe:
             httpGet:
-              path: /v1/health/live
+              path: /v1/health
               port: 8000
             initialDelaySeconds: 15
             periodSeconds: 30
@@ -54,7 +54,7 @@ spec:
             periodSeconds: 60
           resources:
             requests:
-              cpu: "250m"
+              cpu: "150m"
               memory: "512Mi"
             limits:
               cpu: "1000m"
