@@ -1,6 +1,7 @@
 BACKEND_DIR ?= ../eduvia-backend
-TF_DIR ?= $(BACKEND_DIR)/infrastructure/terraform-aws
+TF_DIR ?= $(BACKEND_DIR)/infrastructure/terraform
 AWS_OPS = powershell -NoProfile -ExecutionPolicy Bypass -File $(BACKEND_DIR)/infrastructure/scripts/aws-ops.ps1 -TfDir $(TF_DIR)
+SECRETS_SYNC = powershell -NoProfile -ExecutionPolicy Bypass -File $(BACKEND_DIR)/infrastructure/scripts/sync-secrets.ps1 -Prefix /eduvia/eduvia-ai -Region eu-north-1
 COMPOSE_FILE = infrastructure/docker/docker-compose.yml
 SSH_OPTIONS = -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 -o StrictHostKeyChecking=no
 DEPLOY_ENV_FILE ?= .env.production
@@ -24,7 +25,8 @@ else
 endif
 
 .PHONY: up down drop restart ps local-logs local-prune \
-        deploy-stack build-image prune-runtime-images logs
+        deploy-stack build-image prune-runtime-images logs \
+        push-secrets pull-secrets list-secrets
 
 # ── Local Docker Workflow ─────────────────────────────────────────────────────
 up:
@@ -71,3 +73,12 @@ prune-runtime-images:
 
 logs:
 	$(SSH) $(SSH_OPTIONS) -t -i $(SSH_KEY) ubuntu@$(VM_IP) "export KUBECONFIG=/home/ubuntu/.kube/config && kubectl logs -l app=eduvia-ai --tail=200 --follow"
+
+push-secrets:
+	$(SECRETS_SYNC) push
+
+pull-secrets:
+	$(SECRETS_SYNC) pull
+
+list-secrets:
+	$(SECRETS_SYNC) list
